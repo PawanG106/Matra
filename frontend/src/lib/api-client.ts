@@ -1,6 +1,13 @@
 const API_BASE = '/api/v1';
 const TOKEN_STORAGE_KEY = 'matra_token';
 
+type UnauthorizedHandler = () => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -54,6 +61,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null);
+    const isCredentialEndpoint =
+      path.startsWith('/auth/login') || path.startsWith('/auth/register');
+
+    if (response.status === 401 && !isCredentialEndpoint) {
+      setAuthToken(null);
+      unauthorizedHandler?.();
+    }
+
     throw new ApiError(
       response.status,
       (errorBody as { message?: string } | null)?.message ?? response.statusText,
@@ -74,6 +89,34 @@ export interface HealthResponse {
   redis: string;
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export interface AuthCredentials {
+  email: string;
+  password: string;
+}
+
 export const apiClient = {
   getHealth: () => apiRequest<HealthResponse>('/health'),
+  auth: {
+    register: (payload: AuthCredentials) =>
+      apiRequest<AuthResponse>('/auth/register', {
+        method: 'POST',
+        body: payload,
+      }),
+    login: (payload: AuthCredentials) =>
+      apiRequest<AuthResponse>('/auth/login', {
+        method: 'POST',
+        body: payload,
+      }),
+    me: () => apiRequest<AuthUser>('/auth/me'),
+  },
 };
