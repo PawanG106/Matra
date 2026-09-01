@@ -1,0 +1,19 @@
+﻿# BMAD & Agent Tooling
+_bmad-output/
+.agents/
+skills-lock.json
+
+# Raw Design Exports (optional - remove this line if you want docs/ tracked)
+docs/
+
+# Secrets & Environment
+.env
+.env.local
+.env.*.local
+
+# Build & Dependencies
+node_modules/
+dist/
+target/
+.mvn/
+src/styles/design-tokens.css
