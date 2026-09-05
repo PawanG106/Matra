@@ -4,6 +4,8 @@ export const queryKeys = {
     me: ['profile', 'me'] as const,
   },
   dashboard: {
+    all: ['dashboard'] as const,
+    summary: ['dashboard', 'summary'] as const,
     macros: (date: string) => ['dashboard', 'macros', date] as const,
     weights: ['dashboard', 'weights'] as const,
   },

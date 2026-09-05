@@ -7,4 +7,6 @@ import java.util.UUID;
 
 public interface WeightLogRepository extends JpaRepository<WeightLog, UUID> {
     List<WeightLog> findByUserIdOrderByLoggedAtDesc(UUID userId);
+
+    List<WeightLog> findByUserIdOrderByLoggedAtAsc(UUID userId);
 }

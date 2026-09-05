@@ -139,6 +139,48 @@ export interface UpsertProfileRequest {
   dietaryPreference: DietaryPreference;
 }
 
+export interface MacroBreakdown {
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatsG: number;
+}
+
+export interface DashboardSummaryResponse {
+  date: string;
+  profileCompleted: boolean;
+  target: MacroBreakdown;
+  consumed: MacroBreakdown;
+  remaining: MacroBreakdown;
+  overflow: MacroBreakdown;
+  isOverCalories: boolean;
+}
+
+export interface WeightEntryDto {
+  id: string;
+  weightKg: number;
+  loggedAt: string;
+}
+
+export interface WeightHistoryResponse {
+  startWeightKg: number | null;
+  currentWeightKg: number | null;
+  targetWeightKg: number | null;
+  deltaKg: number | null;
+  entries: WeightEntryDto[];
+}
+
+export interface LogWeightRequest {
+  weightKg: number;
+  recalculateMacros: boolean;
+}
+
+export interface LogWeightResponse {
+  entry: WeightEntryDto;
+  recalculated: boolean;
+  updatedProfile: ProfileResponse | null;
+}
+
 export const apiClient = {
   getHealth: () => apiRequest<HealthResponse>('/health'),
   auth: {
@@ -159,6 +201,17 @@ export const apiClient = {
     update: (payload: UpsertProfileRequest) =>
       apiRequest<ProfileResponse>('/profile', {
         method: 'PUT',
+        body: payload,
+      }),
+  },
+  dashboard: {
+    getSummary: () => apiRequest<DashboardSummaryResponse>('/dashboard/summary'),
+  },
+  weights: {
+    getHistory: () => apiRequest<WeightHistoryResponse>('/weights'),
+    log: (payload: LogWeightRequest) =>
+      apiRequest<LogWeightResponse>('/weights', {
+        method: 'POST',
         body: payload,
       }),
   },
