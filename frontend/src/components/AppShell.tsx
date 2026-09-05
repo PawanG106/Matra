@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   ChefHat,
   History,
@@ -12,12 +13,38 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../features/auth/AuthContext';
+import { OnboardingModal } from '../features/profile/OnboardingModal';
+import { apiClient, type DietaryPreference } from '../lib/api-client';
+import { queryKeys } from '../lib/query-keys';
 
 export type NavRoute = 'dashboard' | 'inventory' | 'history' | 'grocery' | 'profile';
 
 interface AppShellProps {
-  dietaryPreference?: 'VEG' | 'NON_VEG' | 'VEGAN';
+  dietaryPreference?: DietaryPreference;
   children?: ReactNode;
+}
+
+function DietaryBadge({
+  preference,
+  compact = false,
+}: {
+  preference?: DietaryPreference;
+  compact?: boolean;
+}) {
+  const isSet = Boolean(preference);
+  return (
+    <span
+      className={`inline-flex items-center rounded-pill border font-semibold ${
+        compact ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-0.5 text-xs'
+      } ${
+        isSet
+          ? 'border-status-freshBorder bg-status-freshBg text-status-freshText'
+          : 'border-border-subtle bg-surface-chip text-ink-muted'
+      }`}
+    >
+      {preference ?? 'Not set'}
+    </span>
+  );
 }
 
 const NAV_ITEMS: Array<{
@@ -33,9 +60,25 @@ const NAV_ITEMS: Array<{
   { id: 'profile', to: '/profile', label: 'Profile & Goals', icon: User },
 ];
 
-export function AppShell({ dietaryPreference = 'VEG', children }: AppShellProps) {
+export function AppShell({ dietaryPreference, children }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { user, logout } = useAuth();
+  const location = useLocation();
+
+  const profileQuery = useQuery({
+    queryKey: queryKeys.profile.me,
+    queryFn: apiClient.profile.get,
+  });
+
+  const resolvedDietaryPreference =
+    dietaryPreference ??
+    (profileQuery.data?.profileCompleted ? profileQuery.data.dietaryPreference : undefined);
+
+  const showOnboardingModal =
+    !profileQuery.isLoading &&
+    Boolean(profileQuery.data) &&
+    !profileQuery.data?.profileCompleted &&
+    location.pathname !== '/profile';
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between border-r border-border-subtle bg-surface p-4">
@@ -88,8 +131,8 @@ export function AppShell({ dietaryPreference = 'VEG', children }: AppShellProps)
       <div className="space-y-2.5">
         <div className="rounded-lg border border-border-subtle bg-surface-muted p-3">
           <div className="text-xs font-medium text-ink-muted">Dietary Lock</div>
-          <div className="mt-1.5 inline-flex items-center rounded-pill border border-status-freshBorder bg-status-freshBg px-2.5 py-0.5 text-xs font-semibold text-status-freshText">
-            {dietaryPreference}
+          <div className="mt-1.5">
+            <DietaryBadge preference={resolvedDietaryPreference} />
           </div>
         </div>
 
@@ -145,13 +188,13 @@ export function AppShell({ dietaryPreference = 'VEG', children }: AppShellProps)
             <Menu className="h-5 w-5" />
           </button>
           <span className="text-base font-semibold text-ink-primary">Matra</span>
-          <span className="rounded-pill bg-status-freshBg px-2 py-0.5 text-xs font-semibold text-status-freshText">
-            {dietaryPreference}
-          </span>
+          <DietaryBadge preference={resolvedDietaryPreference} compact />
         </header>
 
         <main className="mx-auto max-w-content p-4 md:p-6">{children ?? <Outlet />}</main>
       </div>
+
+      {showOnboardingModal && <OnboardingModal />}
     </div>
   );
 }

@@ -104,6 +104,41 @@ export interface AuthCredentials {
   password: string;
 }
 
+export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
+
+export type ActivityLevel = 'SEDENTARY' | 'LIGHT' | 'MODERATE' | 'ACTIVE' | 'VERY_ACTIVE';
+
+export type DietaryPreference = 'VEG' | 'NON_VEG' | 'VEGAN';
+
+export interface ProfileResponse {
+  profileCompleted: boolean;
+  currentWeightKg?: number;
+  heightCm?: number;
+  age?: number;
+  gender?: Gender;
+  activityLevel?: ActivityLevel;
+  targetWeightKg?: number;
+  targetWeeks?: number;
+  dietaryPreference?: DietaryPreference;
+  dailyCalories?: number;
+  dailyProteinG?: number;
+  dailyCarbsG?: number;
+  dailyFatsG?: number;
+  rateWarning?: string | null;
+  updatedAt?: string;
+}
+
+export interface UpsertProfileRequest {
+  currentWeightKg: number;
+  heightCm: number;
+  age: number;
+  gender: Gender;
+  activityLevel: ActivityLevel;
+  targetWeightKg: number;
+  targetWeeks: number;
+  dietaryPreference: DietaryPreference;
+}
+
 export const apiClient = {
   getHealth: () => apiRequest<HealthResponse>('/health'),
   auth: {
@@ -118,5 +153,13 @@ export const apiClient = {
         body: payload,
       }),
     me: () => apiRequest<AuthUser>('/auth/me'),
+  },
+  profile: {
+    get: () => apiRequest<ProfileResponse>('/profile'),
+    update: (payload: UpsertProfileRequest) =>
+      apiRequest<ProfileResponse>('/profile', {
+        method: 'PUT',
+        body: payload,
+      }),
   },
 };

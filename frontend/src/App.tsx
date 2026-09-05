@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { ProtectedRoute, PublicOnlyRoute } from './features/auth/RouteGuards';
+import { ProfilePage } from './features/profile/ProfilePage';
 import { apiClient } from './lib/api-client';
 import { queryKeys } from './lib/query-keys';
 
@@ -143,15 +144,7 @@ export function App() {
               />
             }
           />
-          <Route
-            path="/profile"
-            element={
-              <SectionPlaceholder
-                title="Profile & Goals"
-                description="Configure dietary preference and macro targets."
-              />
-            }
-          />
+          <Route path="/profile" element={<ProfilePage />} />
         </Route>
       </Route>
 
