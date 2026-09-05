@@ -181,6 +181,23 @@ export interface LogWeightResponse {
   updatedProfile: ProfileResponse | null;
 }
 
+export type StorageLocation = 'FRIDGE' | 'FREEZER' | 'PANTRY';
+
+export type StorageState = 'RAW' | 'DRY' | 'COOKED';
+
+export interface IngredientCatalogItem {
+  id: string;
+  canonicalName: string;
+  per100gMacros: MacroBreakdown;
+  storageState: StorageState;
+  defaultStorageLocation: StorageLocation;
+  defaultShelfLifeDays: number;
+  dryToCookedFactor: number;
+  isHighProteinPerishable: boolean;
+  dietaryTag: DietaryPreference;
+  dietaryTags: DietaryPreference[];
+}
+
 export const apiClient = {
   getHealth: () => apiRequest<HealthResponse>('/health'),
   auth: {
@@ -214,5 +231,13 @@ export const apiClient = {
         method: 'POST',
         body: payload,
       }),
+  },
+  ingredients: {
+    search: (query: string, dietary?: DietaryPreference) => {
+      const params = new URLSearchParams({ q: query });
+      if (dietary) params.set('dietary', dietary);
+      return apiRequest<IngredientCatalogItem[]>(`/ingredients/search?${params.toString()}`);
+    },
+    getById: (id: string) => apiRequest<IngredientCatalogItem>(`/ingredients/${id}`),
   },
 };

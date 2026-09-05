@@ -12,6 +12,12 @@ export const queryKeys = {
   inventory: {
     all: ['inventory'] as const,
   },
+  ingredients: {
+    all: ['ingredients'] as const,
+    search: (query: string, dietary?: string) =>
+      ['ingredients', 'search', query.trim().toLowerCase(), dietary ?? 'AUTO'] as const,
+    detail: (id: string) => ['ingredients', 'detail', id] as const,
+  },
   grocery: {
     list: ['grocery'] as const,
   },
