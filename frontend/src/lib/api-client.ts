@@ -185,6 +185,49 @@ export type StorageLocation = 'FRIDGE' | 'FREEZER' | 'PANTRY';
 
 export type StorageState = 'RAW' | 'DRY' | 'COOKED';
 
+export type BatchStatus = 'ACTIVE' | 'DEPLETED' | 'DISCARDED';
+
+export interface InventoryBatchDto {
+  batchId: string;
+  ingredientId: string;
+  canonicalName: string;
+  storageLocation: StorageLocation;
+  initialGrams: number;
+  remainingGrams: number;
+  purchaseDate: string;
+  expectedExpiryDate: string;
+  daysUntilExpiry: number;
+  fifoPriorityOrder: number;
+  status: BatchStatus;
+}
+
+export interface InventoryItemGroupDto {
+  ingredientId: string;
+  canonicalName: string;
+  storageState: StorageState;
+  storageLocation: StorageLocation;
+  isHighProteinPerishable: boolean;
+  dryToCookedFactor: number;
+  dietaryTag: DietaryPreference;
+  totalRemainingGrams: number;
+  earliestExpiryDate: string;
+  earliestDaysUntilExpiry: number;
+  batches: InventoryBatchDto[];
+}
+
+export interface InventoryResponse {
+  zones: Record<StorageLocation, InventoryItemGroupDto[]>;
+  counts: Record<StorageLocation, number>;
+}
+
+export interface AddInventoryBatchRequest {
+  ingredientId: string;
+  grams: number;
+  storageLocation?: StorageLocation;
+  purchaseDate?: string;
+  expectedExpiryDate?: string;
+}
+
 export interface IngredientCatalogItem {
   id: string;
   canonicalName: string;
@@ -239,5 +282,13 @@ export const apiClient = {
       return apiRequest<IngredientCatalogItem[]>(`/ingredients/search?${params.toString()}`);
     },
     getById: (id: string) => apiRequest<IngredientCatalogItem>(`/ingredients/${id}`),
+  },
+  inventory: {
+    getAll: () => apiRequest<InventoryResponse>('/inventory'),
+    addBatch: (payload: AddInventoryBatchRequest) =>
+      apiRequest<InventoryBatchDto>('/inventory/batches', {
+        method: 'POST',
+        body: payload,
+      }),
   },
 };

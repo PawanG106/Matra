@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { ChefHat, Refrigerator, Sparkles } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ChefHat, Sparkles } from 'lucide-react';
 import { apiClient } from '../../lib/api-client';
 import { queryKeys } from '../../lib/query-keys';
+import { UnifiedKitchenInventoryCard } from '../inventory/UnifiedKitchenInventoryCard';
 import { MacroSummaryCard } from './MacroSummaryCard';
 import { WeightGoalCard } from './WeightGoalCard';
 
@@ -37,33 +37,11 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* Upcoming Epic 2 & Epic 3 Slices */}
+      {/* Kitchen Inventory & Meal Generator */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <section className="flex flex-col justify-between rounded-xl border border-border-subtle bg-surface p-card shadow-card lg:col-span-7">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Refrigerator className="h-4 w-4 text-brand-primary" />
-                <h2 className="text-base font-semibold text-ink-primary">Kitchen Inventory</h2>
-              </div>
-              <span className="rounded-pill bg-surface-chip px-2.5 py-0.5 text-xs font-medium text-ink-muted">
-                Coming in Epic 2
-              </span>
-            </div>
-            <p className="mt-2 text-sm text-ink-secondary">
-              Track fridge and pantry staples with expiry urgency badges so perishable ingredients
-              are prioritized first.
-            </p>
-          </div>
-          <div className="mt-4">
-            <Link
-              to="/inventory"
-              className="inline-flex items-center rounded-md border border-border-subtle bg-surface-muted px-3.5 py-2 text-sm font-medium text-ink-primary transition-colors hover:bg-surface-subtle"
-            >
-              Open Kitchen Inventory
-            </Link>
-          </div>
-        </section>
+        <div className="lg:col-span-7">
+          <UnifiedKitchenInventoryCard />
+        </div>
 
         <section className="flex flex-col justify-between rounded-xl border border-border-subtle bg-surface p-card shadow-card lg:col-span-5">
           <div>

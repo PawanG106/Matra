@@ -4,6 +4,7 @@ import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { ProtectedRoute, PublicOnlyRoute } from './features/auth/RouteGuards';
 import { DashboardPage } from './features/dashboard/DashboardPage';
+import { InventoryPage } from './features/inventory/InventoryPage';
 import { ProfilePage } from './features/profile/ProfilePage';
 
 function SectionPlaceholder({ title, description }: { title: string; description: string }) {
@@ -26,15 +27,7 @@ export function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route path="/" element={<DashboardPage />} />
-          <Route
-            path="/inventory"
-            element={
-              <SectionPlaceholder
-                title="Kitchen Inventory"
-                description="Track fridge and pantry items with expiry status."
-              />
-            }
-          />
+          <Route path="/inventory" element={<InventoryPage />} />
           <Route
             path="/history"
             element={
