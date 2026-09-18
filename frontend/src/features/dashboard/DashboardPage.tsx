@@ -3,6 +3,7 @@ import { ChefHat, Sparkles } from 'lucide-react';
 import { apiClient } from '../../lib/api-client';
 import { queryKeys } from '../../lib/query-keys';
 import { UnifiedKitchenInventoryCard } from '../inventory/UnifiedKitchenInventoryCard';
+import { UrgentExpiryAlertBar } from '../inventory/UrgentExpiryAlertBar';
 import { MacroSummaryCard } from './MacroSummaryCard';
 import { WeightGoalCard } from './WeightGoalCard';
 
@@ -15,6 +16,11 @@ export function DashboardPage() {
   const weightsQuery = useQuery({
     queryKey: queryKeys.dashboard.weights,
     queryFn: apiClient.weights.getHistory,
+  });
+
+  const inventoryQuery = useQuery({
+    queryKey: queryKeys.inventory.all,
+    queryFn: apiClient.inventory.getAll,
   });
 
   return (
@@ -36,6 +42,11 @@ export function DashboardPage() {
           />
         </div>
       </div>
+
+      {/* Urgent Expiry Alert Bar (<= 48h) */}
+      <UrgentExpiryAlertBar
+        urgentBatches={inventoryQuery.data?.urgentExpiringBatches ?? []}
+      />
 
       {/* Kitchen Inventory & Meal Generator */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

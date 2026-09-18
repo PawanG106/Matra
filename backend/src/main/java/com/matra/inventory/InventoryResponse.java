@@ -7,6 +7,7 @@ import java.util.Map;
 
 public record InventoryResponse(
         Map<StorageLocation, List<InventoryItemGroupDto>> zones,
-        Map<StorageLocation, Integer> counts
+        Map<StorageLocation, Integer> counts,
+        List<InventoryBatchDto> urgentExpiringBatches
 ) {
 }

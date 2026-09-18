@@ -1,16 +1,22 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
+  Check,
   ChevronDown,
   ChevronRight,
+  Loader2,
   Package,
+  Pencil,
   Plus,
   Refrigerator,
   Snowflake,
+  Trash2,
+  X,
 } from 'lucide-react';
 import {
   apiClient,
+  ApiError,
   type InventoryBatchDto,
   type InventoryItemGroupDto,
   type StorageLocation,
@@ -75,6 +81,225 @@ function getExpiryPillClasses(daysUntilExpiry: number): string {
   return 'border border-status-freshBorder bg-status-freshBg text-status-freshText';
 }
 
+interface BatchRowProps {
+  batch: InventoryBatchDto;
+  index: number;
+  isNextToUse: boolean;
+}
+
+type BatchRowMode = 'idle' | 'editing' | 'confirmDiscard';
+
+function BatchRow({ batch, index, isNextToUse }: BatchRowProps) {
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<BatchRowMode>('idle');
+  const [gramsInput, setGramsInput] = useState<string>(String(batch.remainingGrams));
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const invalidateInventoryAndGrocery = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.grocery.list }),
+    ]);
+  };
+
+  const updateGramsMutation = useMutation({
+    mutationFn: (remainingGrams: number) =>
+      apiClient.inventory.updateBatchGrams(batch.batchId, remainingGrams),
+    onSuccess: async () => {
+      setErrorMessage(null);
+      setMode('idle');
+      await invalidateInventoryAndGrocery();
+    },
+    onError: (err) => {
+      setErrorMessage(
+        err instanceof ApiError ? err.message : 'Failed to update grams. Please try again.',
+      );
+    },
+  });
+
+  const discardMutation = useMutation({
+    mutationFn: () => apiClient.inventory.discardBatch(batch.batchId),
+    onSuccess: async () => {
+      setErrorMessage(null);
+      setMode('idle');
+      await invalidateInventoryAndGrocery();
+    },
+    onError: (err) => {
+      setErrorMessage(
+        err instanceof ApiError ? err.message : 'Failed to discard batch. Please try again.',
+      );
+    },
+  });
+
+  const isPending = updateGramsMutation.isPending || discardMutation.isPending;
+
+  const openEditor = () => {
+    setErrorMessage(null);
+    updateGramsMutation.reset();
+    discardMutation.reset();
+    setGramsInput(String(batch.remainingGrams));
+    setMode('editing');
+  };
+
+  const openDiscardConfirm = () => {
+    setErrorMessage(null);
+    updateGramsMutation.reset();
+    discardMutation.reset();
+    setMode('confirmDiscard');
+  };
+
+  const handleCancel = () => {
+    if (isPending) return;
+    setErrorMessage(null);
+    setGramsInput(String(batch.remainingGrams));
+    setMode('idle');
+  };
+
+  const handleSaveGrams = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isPending) return;
+
+    const parsed = Number(gramsInput);
+    if (!gramsInput.trim() || !Number.isFinite(parsed) || parsed < 0) {
+      setErrorMessage('Enter a valid non-negative gram amount.');
+      return;
+    }
+
+    setErrorMessage(null);
+    updateGramsMutation.mutate(parsed);
+  };
+
+  return (
+    <li className="rounded-md bg-surface px-3 py-2 text-xs text-ink-secondary">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="tabular-nums font-medium text-ink-primary">Batch {index + 1}</span>
+          <span className="text-ink-muted">•</span>
+          <span className="tabular-nums font-semibold text-ink-primary">
+            {batch.remainingGrams.toLocaleString()}g
+          </span>
+          <span className="text-ink-muted">•</span>
+          <span className="tabular-nums">{formatExpiryCountdown(batch.daysUntilExpiry)}</span>
+          {isNextToUse && (
+            <span className="ml-1 rounded-pill border border-brand-border/40 bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-brand-primary">
+              Next to use
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="tabular-nums mr-1 text-[11px] text-ink-muted">
+            Exp {batch.expectedExpiryDate}
+          </span>
+
+          {mode === 'idle' && (
+            <>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={openEditor}
+                className="inline-flex items-center gap-1 rounded-sm border border-border-subtle bg-surface-muted px-2 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Pencil className="h-3 w-3" />
+                <span>Quick Edit Grams</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={openDiscardConfirm}
+                className="inline-flex items-center gap-1 rounded-sm border border-status-urgentBorder bg-status-urgentBg px-2 py-1 text-[11px] font-medium text-status-urgentText transition-colors hover:bg-status-urgentBadge disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Spoiled / Discard</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {mode === 'editing' && (
+        <form
+          onSubmit={handleSaveGrams}
+          className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-2"
+        >
+          <label htmlFor={`batch-grams-${batch.batchId}`} className="sr-only">
+            Remaining grams for Batch {index + 1}
+          </label>
+          <input
+            id={`batch-grams-${batch.batchId}`}
+            type="number"
+            min="0"
+            step="1"
+            disabled={isPending}
+            value={gramsInput}
+            onChange={(e) => setGramsInput(e.target.value)}
+            className="tabular-nums w-24 rounded-sm border border-border-strong bg-surface px-2 py-1 text-xs font-medium text-ink-primary focus:border-border-focus focus:outline-none disabled:opacity-50"
+          />
+          <span className="text-[11px] text-ink-muted">g</span>
+          <button
+            type="submit"
+            disabled={isPending}
+            className="inline-flex items-center gap-1 rounded-sm bg-brand-primary px-2.5 py-1 text-[11px] font-medium text-ink-onBrand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {updateGramsMutation.isPending ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Check className="h-3 w-3" />
+            )}
+            <span>Save</span>
+          </button>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={handleCancel}
+            className="inline-flex items-center gap-1 rounded-sm border border-border-subtle bg-surface-muted px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <X className="h-3 w-3" />
+            <span>Cancel</span>
+          </button>
+        </form>
+      )}
+
+      {mode === 'confirmDiscard' && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-2">
+          <span className="text-[11px] font-semibold text-status-urgentText">Discard?</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() => discardMutation.mutate()}
+              className="inline-flex items-center gap-1 rounded-sm bg-status-urgentText px-2.5 py-1 text-[11px] font-medium text-ink-onBrand transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {discardMutation.isPending ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Trash2 className="h-3 w-3" />
+              )}
+              <span>Confirm</span>
+            </button>
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={handleCancel}
+              className="inline-flex items-center gap-1 rounded-sm border border-border-subtle bg-surface-muted px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <X className="h-3 w-3" />
+              <span>Cancel</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {errorMessage && (
+        <p role="alert" className="mt-1.5 text-[11px] font-medium text-status-urgentText">
+          {errorMessage}
+        </p>
+      )}
+    </li>
+  );
+}
+
 interface InventoryItemRowProps {
   item: InventoryItemGroupDto;
 }
@@ -135,32 +360,12 @@ function InventoryItemRow({ item }: InventoryItemRowProps) {
             {sortedBatches.map((batch: InventoryBatchDto, index: number) => {
               const isNextToUse = batch.fifoPriorityOrder === 1 || index === 0;
               return (
-                <li
+                <BatchRow
                   key={batch.batchId}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface px-3 py-1.5 text-xs text-ink-secondary"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="tabular-nums font-medium text-ink-primary">
-                      Batch {index + 1}
-                    </span>
-                    <span className="text-ink-muted">•</span>
-                    <span className="tabular-nums font-semibold text-ink-primary">
-                      {batch.remainingGrams.toLocaleString()}g
-                    </span>
-                    <span className="text-ink-muted">•</span>
-                    <span className="tabular-nums">
-                      {formatExpiryCountdown(batch.daysUntilExpiry)}
-                    </span>
-                    {isNextToUse && (
-                      <span className="ml-1 rounded-pill border border-brand-border/40 bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-brand-primary">
-                        Next to use
-                      </span>
-                    )}
-                  </div>
-                  <span className="tabular-nums text-[11px] text-ink-muted">
-                    Exp {batch.expectedExpiryDate}
-                  </span>
-                </li>
+                  batch={batch}
+                  index={index}
+                  isNextToUse={isNextToUse}
+                />
               );
             })}
           </ul>

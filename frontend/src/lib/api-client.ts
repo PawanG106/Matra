@@ -218,6 +218,7 @@ export interface InventoryItemGroupDto {
 export interface InventoryResponse {
   zones: Record<StorageLocation, InventoryItemGroupDto[]>;
   counts: Record<StorageLocation, number>;
+  urgentExpiringBatches: InventoryBatchDto[];
 }
 
 export interface AddInventoryBatchRequest {
@@ -289,6 +290,15 @@ export const apiClient = {
       apiRequest<InventoryBatchDto>('/inventory/batches', {
         method: 'POST',
         body: payload,
+      }),
+    updateBatchGrams: (batchId: string, remainingGrams: number) =>
+      apiRequest<InventoryBatchDto>(`/inventory/batches/${batchId}`, {
+        method: 'PATCH',
+        body: { remainingGrams },
+      }),
+    discardBatch: (batchId: string) =>
+      apiRequest<InventoryBatchDto>(`/inventory/batches/${batchId}/discard`, {
+        method: 'POST',
       }),
   },
 };

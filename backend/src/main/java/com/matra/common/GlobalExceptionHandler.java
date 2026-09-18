@@ -3,6 +3,9 @@ package com.matra.common;
 import com.matra.auth.EmailAlreadyExistsException;
 import com.matra.auth.InvalidCredentialsException;
 import com.matra.catalog.IngredientNotFoundException;
+import com.matra.inventory.InvalidBatchStateException;
+import com.matra.inventory.InventoryAccessDeniedException;
+import com.matra.inventory.InventoryBatchNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -44,6 +47,21 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IngredientNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleIngredientNotFound(IngredientNotFoundException ex) {
         return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(InventoryBatchNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleInventoryBatchNotFound(InventoryBatchNotFoundException ex) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(InventoryAccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleInventoryAccessDenied(InventoryAccessDeniedException ex) {
+        return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidBatchStateException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidBatchState(InvalidBatchStateException ex) {
+        return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     private ResponseEntity<Map<String, Object>> buildErrorResponse(HttpStatus status, String message) {
