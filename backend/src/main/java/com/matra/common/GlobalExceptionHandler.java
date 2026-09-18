@@ -9,6 +9,9 @@ import com.matra.inventory.InvalidBatchStateException;
 import com.matra.inventory.InventoryAccessDeniedException;
 import com.matra.inventory.InventoryBatchNotFoundException;
 import com.matra.meals.InsufficientStockException;
+import com.matra.meals.InvalidMealOptionException;
+import com.matra.meals.MealSessionAccessDeniedException;
+import com.matra.meals.MealSessionNotFoundException;
 import com.matra.meals.ProfileRequiredException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -75,6 +78,21 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InsufficientStockException.class)
     public ResponseEntity<Map<String, Object>> handleInsufficientStock(InsufficientStockException ex) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(MealSessionNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleMealSessionNotFound(MealSessionNotFoundException ex) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(MealSessionAccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleMealSessionAccessDenied(MealSessionAccessDeniedException ex) {
+        return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidMealOptionException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidMealOption(InvalidMealOptionException ex) {
         return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 

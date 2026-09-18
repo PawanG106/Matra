@@ -90,6 +90,13 @@ public class MealMacroVerifier {
         return new VerificationResult(verifiedOptions, shortfallProteinG, shortfallCalories, recommendedStaples);
     }
 
+    public MealOptionDto verifySingleOption(
+            LlmMealOption option,
+            Map<UUID, AggregatedIngredient> inventoryByIngredient
+    ) {
+        return verifyOption(1, option, inventoryByIngredient);
+    }
+
     private MealOptionDto verifyOption(
             int optionIndex,
             LlmMealOption option,

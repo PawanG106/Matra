@@ -106,7 +106,7 @@ public class MealGenerationService {
                 verification.recommendedProteinStaples()
         );
 
-        cacheSession(sessionId, response);
+        cacheSession(sessionId, userId, response);
         return response;
     }
 
@@ -195,10 +195,24 @@ public class MealGenerationService {
         return sb.toString();
     }
 
-    private void cacheSession(UUID sessionId, MealGenerationResponse response) {
+    private void cacheSession(UUID sessionId, UUID userId, MealGenerationResponse response) {
         String cacheKey = SESSION_KEY_PREFIX + sessionId;
+        MealSessionPayload payload = new MealSessionPayload(
+                sessionId,
+                userId,
+                response.mealSlot(),
+                response.prioritizeExpiring(),
+                response.dietaryPreference(),
+                response.remainingBudget(),
+                response.options(),
+                response.shortfallProteinG(),
+                response.shortfallCalories(),
+                response.recommendedProteinStaples(),
+                null,
+                null
+        );
         try {
-            stringRedisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(response), SESSION_TTL);
+            stringRedisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(payload), SESSION_TTL);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize meal generation session", e);
         }

@@ -297,6 +297,28 @@ export interface GenerateMealsRequest {
   prioritizeExpiring: boolean;
 }
 
+export interface RescueCheckRequest {
+  selectedOptionIndex: number;
+}
+
+export interface RescueSideDishDto {
+  title: string;
+  prepTimeMinutes: number;
+  macros: MacroBreakdown;
+  ingredients: MealIngredientLine[];
+  untrackedFats: CookingFatStep[];
+  cookingSteps: string[];
+}
+
+export interface RescueCheckResponse {
+  sessionId: string;
+  selectedOptionIndex: number;
+  rescueTriggered: boolean;
+  leftoverIngredientName: string | null;
+  leftoverGrams: number | null;
+  sideDish: RescueSideDishDto | null;
+}
+
 export type GrocerySource =
   | 'DEPLETED'
   | 'DISCARDED'
@@ -386,6 +408,11 @@ export const apiClient = {
       apiRequest<MealGenerationResponse>('/meals/generate', {
         method: 'POST',
         body: payload,
+      }),
+    checkRescue: (sessionId: string, selectedOptionIndex: number) =>
+      apiRequest<RescueCheckResponse>(`/meals/${sessionId}/rescue-check`, {
+        method: 'POST',
+        body: { selectedOptionIndex } satisfies RescueCheckRequest,
       }),
   },
   grocery: {

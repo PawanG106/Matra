@@ -5,7 +5,7 @@ import com.matra.catalog.IngredientCatalog;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-record AggregatedIngredient(
+public record AggregatedIngredient(
         IngredientCatalog ingredient,
         BigDecimal availableGrams,
         LocalDate earliestExpiryDate,

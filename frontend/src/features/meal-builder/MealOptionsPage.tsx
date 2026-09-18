@@ -1,22 +1,30 @@
 import { useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   ChefHat,
   Clock,
   Flame,
+  Loader2,
   Scale,
   Sparkles,
   Utensils,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import type {
-  DietaryPreference,
-  MealGenerationResponse,
-  MealIngredientLine,
-  MealOptionDto,
+import {
+  ApiError,
+  apiClient,
+  type DietaryPreference,
+  type MealGenerationResponse,
+  type MealOptionDto,
+  type RescueCheckResponse,
+  type RescueSideDishDto,
 } from '../../lib/api-client';
+import { LeftoverRescueModal } from './LeftoverRescueModal';
 import { MacroShortfallBanner } from './MacroShortfallBanner';
+import { StickyConfirmationBar } from './StickyConfirmationBar';
+import { formatGrams, formatMacroValue, getScaleReadyBadge } from './meal-formatters';
 import { formatMealSlotLabel, loadMealSession } from './meal-session';
 
 interface MealOptionsLocationState {
@@ -36,63 +44,17 @@ function formatDietaryLabel(preference: DietaryPreference): string {
   }
 }
 
-function isSoakOrBoilWeighing(ingredient: MealIngredientLine): boolean {
-  if (ingredient.weighingInstruction === 'WEIGH_AFTER_SOAK_BOIL') {
-    return true;
-  }
-  const normalized = ingredient.weighingMode.trim().toUpperCase();
-  return (
-    normalized === 'COOKED' ||
-    normalized === 'SOAKED' ||
-    normalized === 'BOILED' ||
-    normalized === 'AFTER_SOAK_OR_BOIL' ||
-    normalized === 'WEIGH_AFTER_SOAK_OR_BOIL' ||
-    normalized === 'WEIGH_AFTER_SOAK_BOIL'
-  );
-}
-
-function getScaleReadyBadge(ingredient: MealIngredientLine): {
-  label: string;
-  isSoakBoil: boolean;
-} {
-  if (isSoakOrBoilWeighing(ingredient)) {
-    const cookedGrams = ingredient.expectedCookedGrams ?? ingredient.displayGramsToWeigh;
-    return {
-      label: `Weigh after soaking/boiling (~${formatGrams(cookedGrams)} cooked)`,
-      isSoakBoil: true,
-    };
-  }
-
-  if (ingredient.expectedCookedGrams != null && ingredient.expectedCookedGrams > 0) {
-    return {
-      label: `Weigh raw/dry before prep (~${formatGrams(ingredient.expectedCookedGrams)} cooked)`,
-      isSoakBoil: false,
-    };
-  }
-
-  return {
-    label: 'Weigh raw/dry before prep',
-    isSoakBoil: false,
-  };
-}
-
-function formatGrams(grams: number): string {
-  if (Number.isInteger(grams)) {
-    return `${grams}g`;
-  }
-  return `${Number(grams.toFixed(1))}g`;
-}
-
-function formatMacroValue(value: number): string {
-  return Math.round(value).toLocaleString();
-}
-
 export function MealOptionsPage() {
   const location = useLocation();
   const state = (location.state as MealOptionsLocationState | null) ?? null;
   const mealSession = state?.mealSession ?? loadMealSession();
 
   const [selectedOptionIndex, setSelectedOptionIndex] = useState<number | null>(null);
+  const [acceptedSideDish, setAcceptedSideDish] = useState<RescueSideDishDto | null>(null);
+  const [checkingOptionIndex, setCheckingOptionIndex] = useState<number | null>(null);
+  const [rescueError, setRescueError] = useState<string | null>(null);
+  const [pendingRescue, setPendingRescue] = useState<RescueCheckResponse | null>(null);
+  const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
 
   if (!mealSession || mealSession.options.length === 0) {
     return (
@@ -120,8 +82,63 @@ export function MealOptionsPage() {
     );
   }
 
+  const selectedOption =
+    selectedOptionIndex !== null
+      ? (mealSession.options.find((opt) => opt.optionIndex === selectedOptionIndex) ?? null)
+      : null;
+
+  async function handleSelectOption(option: MealOptionDto) {
+    if (!mealSession || checkingOptionIndex !== null) {
+      return;
+    }
+
+    setRescueError(null);
+    setConfirmNotice(null);
+    setCheckingOptionIndex(option.optionIndex);
+
+    try {
+      const result = await apiClient.meals.checkRescue(mealSession.sessionId, option.optionIndex);
+      if (result.rescueTriggered && result.sideDish) {
+        setPendingRescue(result);
+      } else {
+        setSelectedOptionIndex(option.optionIndex);
+        setAcceptedSideDish(null);
+        setPendingRescue(null);
+      }
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message || 'Your meal session may have expired. Please generate fresh options.'
+          : 'Unable to check leftover rescue right now. Please try again.';
+      setRescueError(message);
+    } finally {
+      setCheckingOptionIndex(null);
+    }
+  }
+
+  function handleAddSideDish() {
+    if (!pendingRescue || !pendingRescue.sideDish) return;
+    setSelectedOptionIndex(pendingRescue.selectedOptionIndex);
+    setAcceptedSideDish(pendingRescue.sideDish);
+    setPendingRescue(null);
+  }
+
+  function handleSkipSideDish() {
+    if (!pendingRescue) return;
+    setSelectedOptionIndex(pendingRescue.selectedOptionIndex);
+    setAcceptedSideDish(null);
+    setPendingRescue(null);
+  }
+
+  function handleConfirmAndCook() {
+    if (!selectedOption) return;
+    setConfirmNotice(
+      `Ready to cook "${selectedOption.title}"${acceptedSideDish ? ` + ${acceptedSideDish.title}` : ''}. Meal logging will connect in the next step.`,
+    );
+  }
+
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${selectedOption ? 'pb-24' : ''}`}>
       {/* Context Header */}
       <section
         aria-label="Meal generation context"
@@ -204,6 +221,28 @@ export function MealOptionsPage() {
         />
       )}
 
+      {/* Inline Error Banner */}
+      {rescueError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-lg border border-status-urgentBorder bg-status-urgentBg px-4 py-3 text-sm text-status-urgentText"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="flex-1">{rescueError}</div>
+        </div>
+      )}
+
+      {/* Confirmation Notice (placeholder hook for Story 4.1) */}
+      {confirmNotice && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-status-freshBorder bg-status-freshBg px-4 py-3 text-sm text-status-freshText"
+        >
+          <Check className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="flex-1">{confirmNotice}</div>
+        </div>
+      )}
+
       {/* 3-Meal Options Grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {mealSession.options.map((option) => (
@@ -211,10 +250,33 @@ export function MealOptionsPage() {
             key={option.optionIndex}
             option={option}
             isSelected={selectedOptionIndex === option.optionIndex}
-            onSelect={() => setSelectedOptionIndex(option.optionIndex)}
+            isChecking={checkingOptionIndex === option.optionIndex}
+            isDisabled={checkingOptionIndex !== null}
+            onSelect={() => handleSelectOption(option)}
           />
         ))}
       </div>
+
+      {/* Sticky Bottom Confirmation Bar */}
+      {selectedOption && !pendingRescue && (
+        <StickyConfirmationBar
+          selectedMeal={selectedOption}
+          acceptedSideDish={acceptedSideDish}
+          onConfirmAndCook={handleConfirmAndCook}
+        />
+      )}
+
+      {/* Leftover Rescue Modal */}
+      {pendingRescue?.sideDish && (
+        <LeftoverRescueModal
+          isOpen={Boolean(pendingRescue?.rescueTriggered && pendingRescue.sideDish)}
+          leftoverIngredientName={pendingRescue.leftoverIngredientName}
+          leftoverGrams={pendingRescue.leftoverGrams}
+          sideDish={pendingRescue.sideDish}
+          onAddSideDish={handleAddSideDish}
+          onSkip={handleSkipSideDish}
+        />
+      )}
     </div>
   );
 }
@@ -222,10 +284,18 @@ export function MealOptionsPage() {
 interface MealOptionCardProps {
   option: MealOptionDto;
   isSelected: boolean;
+  isChecking: boolean;
+  isDisabled: boolean;
   onSelect: () => void;
 }
 
-function MealOptionCard({ option, isSelected, onSelect }: MealOptionCardProps) {
+function MealOptionCard({
+  option,
+  isSelected,
+  isChecking,
+  isDisabled,
+  onSelect,
+}: MealOptionCardProps) {
   const cookingFats = option.cookingFats ?? option.untrackedFats;
 
   return (
@@ -370,14 +440,20 @@ function MealOptionCard({ option, isSelected, onSelect }: MealOptionCardProps) {
         <button
           type="button"
           aria-pressed={isSelected}
+          disabled={isDisabled}
           onClick={onSelect}
-          className={`inline-flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors ${
+          className={`inline-flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
             isSelected
               ? 'bg-brand-primary text-ink-onBrand hover:bg-brand-hover'
               : 'border border-brand-border bg-brand-tint text-brand-primary hover:bg-brand-tintHover'
           }`}
         >
-          {isSelected ? (
+          {isChecking ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Checking leftovers...</span>
+            </>
+          ) : isSelected ? (
             <>
               <Check className="h-4 w-4" />
               <span>Selected</span>
