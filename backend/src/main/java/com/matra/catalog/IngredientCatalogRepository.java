@@ -1,5 +1,6 @@
 package com.matra.catalog;
 
+import com.matra.profile.DietaryPreference;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -9,6 +10,11 @@ import java.util.List;
 import java.util.UUID;
 
 public interface IngredientCatalogRepository extends JpaRepository<IngredientCatalog, UUID> {
+
+    List<IngredientCatalog> findByCanonicalNameInAndDietaryTagIn(
+            Collection<String> canonicalNames,
+            Collection<DietaryPreference> dietaryTags
+    );
 
     @Query(value = """
             SELECT *

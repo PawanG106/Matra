@@ -18,15 +18,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -35,13 +31,12 @@ public class MealGenerationService {
     public static final String SESSION_KEY_PREFIX = "matra:meal-session:";
     private static final Duration SESSION_TTL = Duration.ofMinutes(30);
     private static final int EXPIRY_URGENCY_DAYS = 2;
-    private static final BigDecimal HUNDRED = new BigDecimal("100");
-    private static final BigDecimal FAT_KCAL_PER_GRAM = new BigDecimal("9");
 
     private final UserProfileRepository userProfileRepository;
     private final DashboardService dashboardService;
     private final InventoryBatchRepository inventoryBatchRepository;
     private final AiProviderRouter aiProviderRouter;
+    private final MealMacroVerifier mealMacroVerifier;
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
 
@@ -50,6 +45,7 @@ public class MealGenerationService {
             DashboardService dashboardService,
             InventoryBatchRepository inventoryBatchRepository,
             AiProviderRouter aiProviderRouter,
+            MealMacroVerifier mealMacroVerifier,
             StringRedisTemplate stringRedisTemplate,
             ObjectMapper objectMapper
     ) {
@@ -57,16 +53,9 @@ public class MealGenerationService {
         this.dashboardService = dashboardService;
         this.inventoryBatchRepository = inventoryBatchRepository;
         this.aiProviderRouter = aiProviderRouter;
+        this.mealMacroVerifier = mealMacroVerifier;
         this.stringRedisTemplate = stringRedisTemplate;
         this.objectMapper = objectMapper;
-    }
-
-    private record AggregatedIngredient(
-            IngredientCatalog ingredient,
-            BigDecimal availableGrams,
-            LocalDate earliestExpiryDate,
-            boolean expiringWithin48h
-    ) {
     }
 
     @Transactional(readOnly = true)
@@ -97,10 +86,12 @@ public class MealGenerationService {
             throw new AiProviderException("AI provider returned no meal options");
         }
 
-        List<MealOptionDto> optionDtos = new ArrayList<>(llmResponse.options().size());
-        for (int i = 0; i < llmResponse.options().size(); i++) {
-            optionDtos.add(toMealOptionDto(i + 1, llmResponse.options().get(i), inventoryByIngredient));
-        }
+        MealMacroVerifier.VerificationResult verification = mealMacroVerifier.verify(
+                llmResponse.options(),
+                inventoryByIngredient,
+                remainingBudget,
+                profile.getDietaryPreference()
+        );
 
         UUID sessionId = UUID.randomUUID();
         MealGenerationResponse response = new MealGenerationResponse(
@@ -109,7 +100,10 @@ public class MealGenerationService {
                 prioritizeExpiring,
                 profile.getDietaryPreference(),
                 remainingBudget,
-                optionDtos
+                verification.options(),
+                verification.shortfallProteinG(),
+                verification.shortfallCalories(),
+                verification.recommendedProteinStaples()
         );
 
         cacheSession(sessionId, response);
@@ -199,73 +193,6 @@ public class MealGenerationService {
             sb.append("\n");
         }
         return sb.toString();
-    }
-
-    private MealOptionDto toMealOptionDto(
-            int optionIndex,
-            LlmMealOption option,
-            Map<UUID, AggregatedIngredient> inventoryByIngredient
-    ) {
-        List<MealIngredientLine> ingredients = option.ingredients() != null ? option.ingredients() : List.of();
-        List<CookingFatStep> untrackedFats = option.untrackedFats() != null ? option.untrackedFats() : List.of();
-        List<String> cookingSteps = option.cookingSteps() != null ? option.cookingSteps() : List.of();
-
-        BigDecimal totalCalories = BigDecimal.ZERO;
-        BigDecimal totalProtein = BigDecimal.ZERO;
-        BigDecimal totalCarbs = BigDecimal.ZERO;
-        BigDecimal totalFats = BigDecimal.ZERO;
-        Set<String> expiringUsed = new LinkedHashSet<>();
-
-        for (MealIngredientLine line : ingredients) {
-            if (line.ingredientId() == null || line.storedGramsToDeduct() == null) {
-                continue;
-            }
-            AggregatedIngredient stock = inventoryByIngredient.get(line.ingredientId());
-            if (stock == null) {
-                continue;
-            }
-            IngredientCatalog catalog = stock.ingredient();
-            BigDecimal factor = line.storedGramsToDeduct().divide(HUNDRED, 6, RoundingMode.HALF_UP);
-
-            totalCalories = totalCalories.add(catalog.getCaloriesPer100g().multiply(factor));
-            totalProtein = totalProtein.add(catalog.getProteinPer100g().multiply(factor));
-            totalCarbs = totalCarbs.add(catalog.getCarbsPer100g().multiply(factor));
-            totalFats = totalFats.add(catalog.getFatsPer100g().multiply(factor));
-
-            if (stock.expiringWithin48h()) {
-                expiringUsed.add(catalog.getCanonicalName());
-            }
-        }
-
-        for (CookingFatStep fat : untrackedFats) {
-            if (fat.grams() == null || fat.grams().compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-            totalCalories = totalCalories.add(fat.grams().multiply(FAT_KCAL_PER_GRAM));
-            totalFats = totalFats.add(fat.grams());
-        }
-
-        MacroBreakdown macros = new MacroBreakdown(
-                totalCalories.setScale(0, RoundingMode.HALF_UP).intValue(),
-                totalProtein.setScale(2, RoundingMode.HALF_UP),
-                totalCarbs.setScale(2, RoundingMode.HALF_UP),
-                totalFats.setScale(2, RoundingMode.HALF_UP)
-        );
-
-        int prepMinutes = option.prepTimeMinutes() != null ? option.prepTimeMinutes() : 15;
-        List<String> expiringList = List.copyOf(expiringUsed);
-
-        return new MealOptionDto(
-                optionIndex,
-                option.title(),
-                prepMinutes,
-                macros,
-                ingredients,
-                untrackedFats,
-                cookingSteps,
-                !expiringList.isEmpty(),
-                expiringList
-        );
     }
 
     private void cacheSession(UUID sessionId, MealGenerationResponse response) {

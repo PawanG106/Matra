@@ -13,8 +13,10 @@ import { Link, useLocation } from 'react-router-dom';
 import type {
   DietaryPreference,
   MealGenerationResponse,
+  MealIngredientLine,
   MealOptionDto,
 } from '../../lib/api-client';
+import { MacroShortfallBanner } from './MacroShortfallBanner';
 import { formatMealSlotLabel, loadMealSession } from './meal-session';
 
 interface MealOptionsLocationState {
@@ -34,28 +36,44 @@ function formatDietaryLabel(preference: DietaryPreference): string {
   }
 }
 
-function formatWeighingMode(mode: string): string {
-  const normalized = mode.trim().toUpperCase();
-  if (
-    normalized === 'RAW' ||
-    normalized === 'DRY' ||
-    normalized === 'RAW_OR_DRY' ||
-    normalized === 'WEIGH_RAW_OR_DRY' ||
-    normalized === 'WEIGH_RAW' ||
-    normalized === 'WEIGH_DRY'
-  ) {
-    return 'Weigh raw/dry';
+function isSoakOrBoilWeighing(ingredient: MealIngredientLine): boolean {
+  if (ingredient.weighingInstruction === 'WEIGH_AFTER_SOAK_BOIL') {
+    return true;
   }
-  if (
+  const normalized = ingredient.weighingMode.trim().toUpperCase();
+  return (
     normalized === 'COOKED' ||
     normalized === 'SOAKED' ||
     normalized === 'BOILED' ||
     normalized === 'AFTER_SOAK_OR_BOIL' ||
-    normalized === 'WEIGH_AFTER_SOAK_OR_BOIL'
-  ) {
-    return 'Weigh after soak/boil';
+    normalized === 'WEIGH_AFTER_SOAK_OR_BOIL' ||
+    normalized === 'WEIGH_AFTER_SOAK_BOIL'
+  );
+}
+
+function getScaleReadyBadge(ingredient: MealIngredientLine): {
+  label: string;
+  isSoakBoil: boolean;
+} {
+  if (isSoakOrBoilWeighing(ingredient)) {
+    const cookedGrams = ingredient.expectedCookedGrams ?? ingredient.displayGramsToWeigh;
+    return {
+      label: `Weigh after soaking/boiling (~${formatGrams(cookedGrams)} cooked)`,
+      isSoakBoil: true,
+    };
   }
-  return mode;
+
+  if (ingredient.expectedCookedGrams != null && ingredient.expectedCookedGrams > 0) {
+    return {
+      label: `Weigh raw/dry before prep (~${formatGrams(ingredient.expectedCookedGrams)} cooked)`,
+      isSoakBoil: false,
+    };
+  }
+
+  return {
+    label: 'Weigh raw/dry before prep',
+    isSoakBoil: false,
+  };
 }
 
 function formatGrams(grams: number): string {
@@ -176,6 +194,16 @@ export function MealOptionsPage() {
         </div>
       </section>
 
+      {/* Macro Shortfall Banner */}
+      {(mealSession.shortfallProteinG ?? 0) > 0 && (
+        <MacroShortfallBanner
+          key={mealSession.sessionId}
+          shortfallProteinG={mealSession.shortfallProteinG ?? 0}
+          shortfallCalories={mealSession.shortfallCalories}
+          recommendedProteinStaples={mealSession.recommendedProteinStaples}
+        />
+      )}
+
       {/* 3-Meal Options Grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {mealSession.options.map((option) => (
@@ -198,6 +226,8 @@ interface MealOptionCardProps {
 }
 
 function MealOptionCard({ option, isSelected, onSelect }: MealOptionCardProps) {
+  const cookingFats = option.cookingFats ?? option.untrackedFats;
+
   return (
     <article
       aria-label={option.title}
@@ -273,33 +303,42 @@ function MealOptionCard({ option, isSelected, onSelect }: MealOptionCardProps) {
           </div>
 
           <ul className="mt-2 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface-elevated">
-            {option.ingredients.map((ingredient) => (
-              <li
-                key={`${ingredient.ingredientId}-${ingredient.weighingMode}`}
-                className="flex items-start justify-between gap-2 px-3 py-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-medium text-ink-primary">{ingredient.name}</div>
-                  <div className="text-[11px] text-ink-muted">
-                    {formatWeighingMode(ingredient.weighingMode)}
+            {option.ingredients.map((ingredient) => {
+              const badge = getScaleReadyBadge(ingredient);
+              return (
+                <li
+                  key={`${ingredient.ingredientId}-${ingredient.weighingMode}`}
+                  className="flex items-start justify-between gap-2 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="font-medium text-ink-primary">{ingredient.name}</div>
+                    <span
+                      className={`tabular-nums inline-flex items-center rounded-pill border px-2 py-0.5 text-[11px] font-medium ${
+                        badge.isSoakBoil
+                          ? 'border-brand-accent/30 bg-brand-accentTint text-brand-accentText'
+                          : 'border-border-subtle bg-surface-muted text-ink-secondary'
+                      }`}
+                    >
+                      {badge.label}
+                    </span>
                   </div>
-                </div>
-                <span className="tabular-nums shrink-0 font-semibold text-ink-primary">
-                  {formatGrams(ingredient.displayGramsToWeigh)}
-                </span>
-              </li>
-            ))}
+                  <span className="tabular-nums shrink-0 font-semibold text-ink-primary">
+                    {formatGrams(ingredient.displayGramsToWeigh)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
 
-          {option.untrackedFats.length > 0 && (
+          {cookingFats.length > 0 && (
             <ul className="mt-2 space-y-1">
-              {option.untrackedFats.map((fat, idx) => (
+              {cookingFats.map((fat, idx) => (
                 <li
                   key={`${fat.fatName}-${idx}`}
-                  className="tabular-nums flex items-center justify-between rounded-md border border-status-soonBg bg-status-soonBg px-2.5 py-1.5 text-xs text-status-soonText"
+                  className="tabular-nums flex items-center justify-between rounded-md border border-status-soonAccent/30 bg-status-soonBg px-2.5 py-1.5 text-xs font-medium text-status-soonText"
                 >
                   <span>
-                    {formatGrams(fat.grams)} {fat.fatName} — untracked basic
+                    Includes {formatGrams(fat.grams)} {fat.fatName} &bull; included in macros
                   </span>
                 </li>
               ))}

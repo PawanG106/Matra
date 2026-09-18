@@ -250,6 +250,8 @@ export interface MealIngredientLine {
   storedGramsToDeduct: number;
   displayGramsToWeigh: number;
   weighingMode: string;
+  weighingInstruction?: 'WEIGH_RAW_DRY' | 'WEIGH_AFTER_SOAK_BOIL' | string;
+  expectedCookedGrams?: number | null;
 }
 
 export interface CookingFatStep {
@@ -264,9 +266,18 @@ export interface MealOptionDto {
   macros: MacroBreakdown;
   ingredients: MealIngredientLine[];
   untrackedFats: CookingFatStep[];
+  cookingFats?: CookingFatStep[];
   cookingSteps: string[];
   usesExpiringItems: boolean;
   expiringIngredientsUsed: string[];
+}
+
+export interface ProteinStapleSuggestion {
+  ingredientId: string;
+  canonicalName: string;
+  suggestedGrams: number;
+  proteinPer100g: number;
+  dietaryTag: DietaryPreference;
 }
 
 export interface MealGenerationResponse {
@@ -276,11 +287,39 @@ export interface MealGenerationResponse {
   dietaryPreference: DietaryPreference;
   remainingBudget: MacroBreakdown;
   options: MealOptionDto[];
+  shortfallProteinG?: number;
+  shortfallCalories?: number;
+  recommendedProteinStaples?: ProteinStapleSuggestion[];
 }
 
 export interface GenerateMealsRequest {
   mealSlot: MealSlot;
   prioritizeExpiring: boolean;
+}
+
+export type GrocerySource =
+  | 'DEPLETED'
+  | 'DISCARDED'
+  | 'MACRO_GAP_SUGGESTION'
+  | 'MANUAL_BASIC';
+
+export interface GroceryItemDto {
+  id: string;
+  ingredientId: string | null;
+  itemName: string;
+  suggestedGrams: number | null;
+  source: GrocerySource;
+  dietaryTag: DietaryPreference;
+  isPurchased: boolean;
+  createdAt: string;
+}
+
+export interface AddGroceryItemRequest {
+  ingredientId?: string | null;
+  itemName: string;
+  suggestedGrams?: number | null;
+  source: GrocerySource;
+  dietaryTag?: DietaryPreference;
 }
 
 export const apiClient = {
@@ -347,6 +386,14 @@ export const apiClient = {
       apiRequest<MealGenerationResponse>('/meals/generate', {
         method: 'POST',
         body: payload,
+      }),
+  },
+  grocery: {
+    list: () => apiRequest<GroceryItemDto[]>('/grocery'),
+    addBatch: (items: AddGroceryItemRequest[]) =>
+      apiRequest<GroceryItemDto[]>('/grocery', {
+        method: 'POST',
+        body: { items },
       }),
   },
 };

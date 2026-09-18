@@ -4,6 +4,7 @@ import com.matra.ai.AiProviderException;
 import com.matra.auth.EmailAlreadyExistsException;
 import com.matra.auth.InvalidCredentialsException;
 import com.matra.catalog.IngredientNotFoundException;
+import com.matra.grocery.DietaryPreferenceViolationException;
 import com.matra.inventory.InvalidBatchStateException;
 import com.matra.inventory.InventoryAccessDeniedException;
 import com.matra.inventory.InventoryBatchNotFoundException;
@@ -80,6 +81,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AiProviderException.class)
     public ResponseEntity<Map<String, Object>> handleAiProviderError(AiProviderException ex) {
         return buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
+    @ExceptionHandler(DietaryPreferenceViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleDietaryPreferenceViolation(DietaryPreferenceViolationException ex) {
+        return buildErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
     }
 
     private ResponseEntity<Map<String, Object>> buildErrorResponse(HttpStatus status, String message) {
