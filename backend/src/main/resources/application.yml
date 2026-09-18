@@ -5,11 +5,23 @@ spring:
   application:
     name: matra-backend
 
-  datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5433/matra}
-    username: ${DB_USERNAME:matra}
-    password: ${DB_PASSWORD:matra_dev_password}
-    driver-class-name: org.postgresql.Driver
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationAutoConfiguration
+      - org.springframework.ai.model.ollama.autoconfigure.OllamaChatAutoConfiguration
+      - org.springframework.ai.model.ollama.autoconfigure.OllamaEmbeddingAutoConfiguration
+      - org.springframework.ai.model.bedrock.converse.autoconfigure.BedrockConverseProxyChatAutoConfiguration
+      - org.springframework.ai.model.bedrock.titan.autoconfigure.BedrockTitanEmbeddingAutoConfiguration
+      - org.springframework.ai.model.bedrock.cohere.autoconfigure.BedrockCohereEmbeddingAutoConfiguration
+      - org.springframework.ai.model.chat.client.autoconfigure.ChatClientAutoConfiguration
 
   jpa:
     open-in-view: false
@@ -24,22 +36,6 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: false
 
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6380}
-      password: ${REDIS_PASSWORD:}
-
-  ai:
-    openai:
-      api-key: ${SPRING_AI_OPENAI_API_KEY:sk-placeholder-set-real-key-in-env}
-      chat:
-        options:
-          model: ${SPRING_AI_OPENAI_CHAT_MODEL:gpt-4o-mini}
-      embedding:
-        options:
-          model: ${SPRING_AI_OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
-
 management:
   endpoints:
     web:
@@ -47,6 +43,24 @@ management:
         include: health,info
 
 matra:
+  ai:
+    provider: ${SPRING_AI_PROVIDER:ollama}
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat-model: ${OLLAMA_CHAT_MODEL:llama3.2:1b}
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai/}
+      chat-model: ${GEMINI_CHAT_MODEL:gemini-3.1-flash-lite}
+    bedrock:
+      region: ${AWS_REGION:ap-south-1}
+      access-key-id: ${AWS_ACCESS_KEY_ID:}
+      secret-access-key: ${AWS_SECRET_ACCESS_KEY:}
+      chat-model: ${BEDROCK_CHAT_MODEL:anthropic.claude-3-5-sonnet-20240620-v1:0}
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      chat-model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
+
   security:
     jwt:
       secret: ${JWT_SECRET:matra-dev-only-jwt-secret-change-in-production-32chars-min}

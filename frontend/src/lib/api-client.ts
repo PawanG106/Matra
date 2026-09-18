@@ -242,6 +242,47 @@ export interface IngredientCatalogItem {
   dietaryTags: DietaryPreference[];
 }
 
+export type MealSlot = 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'POST_WORKOUT';
+
+export interface MealIngredientLine {
+  ingredientId: string;
+  name: string;
+  storedGramsToDeduct: number;
+  displayGramsToWeigh: number;
+  weighingMode: string;
+}
+
+export interface CookingFatStep {
+  fatName: string;
+  grams: number;
+}
+
+export interface MealOptionDto {
+  optionIndex: number;
+  title: string;
+  prepTimeMinutes: number;
+  macros: MacroBreakdown;
+  ingredients: MealIngredientLine[];
+  untrackedFats: CookingFatStep[];
+  cookingSteps: string[];
+  usesExpiringItems: boolean;
+  expiringIngredientsUsed: string[];
+}
+
+export interface MealGenerationResponse {
+  sessionId: string;
+  mealSlot: MealSlot;
+  prioritizeExpiring: boolean;
+  dietaryPreference: DietaryPreference;
+  remainingBudget: MacroBreakdown;
+  options: MealOptionDto[];
+}
+
+export interface GenerateMealsRequest {
+  mealSlot: MealSlot;
+  prioritizeExpiring: boolean;
+}
+
 export const apiClient = {
   getHealth: () => apiRequest<HealthResponse>('/health'),
   auth: {
@@ -299,6 +340,13 @@ export const apiClient = {
     discardBatch: (batchId: string) =>
       apiRequest<InventoryBatchDto>(`/inventory/batches/${batchId}/discard`, {
         method: 'POST',
+      }),
+  },
+  meals: {
+    generate: (payload: GenerateMealsRequest) =>
+      apiRequest<MealGenerationResponse>('/meals/generate', {
+        method: 'POST',
+        body: payload,
       }),
   },
 };

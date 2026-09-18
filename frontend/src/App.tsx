@@ -5,6 +5,7 @@ import { RegisterPage } from './features/auth/RegisterPage';
 import { ProtectedRoute, PublicOnlyRoute } from './features/auth/RouteGuards';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { InventoryPage } from './features/inventory/InventoryPage';
+import { MealOptionsPage } from './features/meal-builder/MealOptionsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
 
 function SectionPlaceholder({ title, description }: { title: string; description: string }) {
@@ -27,6 +28,7 @@ export function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route path="/" element={<DashboardPage />} />
+          <Route path="/meals/options" element={<MealOptionsPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
           <Route
             path="/history"

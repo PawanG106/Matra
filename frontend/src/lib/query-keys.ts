@@ -21,6 +21,10 @@ export const queryKeys = {
   grocery: {
     list: ['grocery'] as const,
   },
+  meals: {
+    all: ['meals'] as const,
+    session: (sessionId: string) => ['meals', 'session', sessionId] as const,
+  },
   history: {
     all: ['history'] as const,
   },

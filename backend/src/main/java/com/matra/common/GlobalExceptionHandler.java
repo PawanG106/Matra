@@ -1,11 +1,14 @@
 package com.matra.common;
 
+import com.matra.ai.AiProviderException;
 import com.matra.auth.EmailAlreadyExistsException;
 import com.matra.auth.InvalidCredentialsException;
 import com.matra.catalog.IngredientNotFoundException;
 import com.matra.inventory.InvalidBatchStateException;
 import com.matra.inventory.InventoryAccessDeniedException;
 import com.matra.inventory.InventoryBatchNotFoundException;
+import com.matra.meals.InsufficientStockException;
+import com.matra.meals.ProfileRequiredException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -62,6 +65,21 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidBatchStateException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidBatchState(InvalidBatchStateException ex) {
         return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(ProfileRequiredException.class)
+    public ResponseEntity<Map<String, Object>> handleProfileRequired(ProfileRequiredException ex) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(InsufficientStockException.class)
+    public ResponseEntity<Map<String, Object>> handleInsufficientStock(InsufficientStockException ex) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(AiProviderException.class)
+    public ResponseEntity<Map<String, Object>> handleAiProviderError(AiProviderException ex) {
+        return buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
     }
 
     private ResponseEntity<Map<String, Object>> buildErrorResponse(HttpStatus status, String message) {
