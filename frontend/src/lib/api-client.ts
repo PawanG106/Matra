@@ -319,6 +319,46 @@ export interface RescueCheckResponse {
   sideDish: RescueSideDishDto | null;
 }
 
+export interface ConfirmMealRequest {
+  sessionId: string;
+  selectedOptionIndex: number;
+  includeRescueSideDish: boolean;
+  idempotencyKey?: string;
+}
+
+export interface BatchDeductionDto {
+  batchId: string;
+  deductedGrams: number;
+  remainingGrams: number;
+  batchStatus: BatchStatus;
+}
+
+export interface MealLogItemDto {
+  ingredientId: string;
+  canonicalName: string;
+  deductedGrams: number;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatsG: number;
+  isRescueSide: boolean;
+  batchDeductions?: BatchDeductionDto[];
+}
+
+export interface MealLogDto {
+  id: string;
+  mealSlot: MealSlot;
+  title: string;
+  rescueSideTitle: string | null;
+  totalCalories: number;
+  totalProteinG: number;
+  totalCarbsG: number;
+  totalFatsG: number;
+  cookedAt: string;
+  items: MealLogItemDto[];
+  macroSummary: MacroBreakdown;
+}
+
 export type GrocerySource =
   | 'DEPLETED'
   | 'DISCARDED'
@@ -413,6 +453,12 @@ export const apiClient = {
       apiRequest<RescueCheckResponse>(`/meals/${sessionId}/rescue-check`, {
         method: 'POST',
         body: { selectedOptionIndex } satisfies RescueCheckRequest,
+      }),
+    confirm: (payload: ConfirmMealRequest, idempotencyKey: string) =>
+      apiRequest<MealLogDto>('/meals/confirm', {
+        method: 'POST',
+        body: payload,
+        idempotencyKey,
       }),
   },
   grocery: {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,21 +11,25 @@ import {
   Sparkles,
   Utensils,
 } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useToast } from '../../components/ToastContext';
 import {
   ApiError,
   apiClient,
+  type ConfirmMealRequest,
   type DietaryPreference,
   type MealGenerationResponse,
   type MealOptionDto,
   type RescueCheckResponse,
   type RescueSideDishDto,
 } from '../../lib/api-client';
+import { queryKeys } from '../../lib/query-keys';
 import { LeftoverRescueModal } from './LeftoverRescueModal';
 import { MacroShortfallBanner } from './MacroShortfallBanner';
 import { StickyConfirmationBar } from './StickyConfirmationBar';
 import { formatGrams, formatMacroValue, getScaleReadyBadge } from './meal-formatters';
-import { formatMealSlotLabel, loadMealSession } from './meal-session';
+import { clearMealSession, formatMealSlotLabel, loadMealSession } from './meal-session';
 
 interface MealOptionsLocationState {
   mealSession?: MealGenerationResponse;
@@ -46,6 +50,10 @@ function formatDietaryLabel(preference: DietaryPreference): string {
 
 export function MealOptionsPage() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
   const state = (location.state as MealOptionsLocationState | null) ?? null;
   const mealSession = state?.mealSession ?? loadMealSession();
 
@@ -54,7 +62,62 @@ export function MealOptionsPage() {
   const [checkingOptionIndex, setCheckingOptionIndex] = useState<number | null>(null);
   const [rescueError, setRescueError] = useState<string | null>(null);
   const [pendingRescue, setPendingRescue] = useState<RescueCheckResponse | null>(null);
-  const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+
+  const includeRescueSideDish = Boolean(acceptedSideDish);
+  const selectionSignature =
+    mealSession && selectedOptionIndex !== null
+      ? `${mealSession.sessionId}:${selectedOptionIndex}:${includeRescueSideDish}`
+      : null;
+
+  useEffect(() => {
+    if (!selectionSignature) {
+      setIdempotencyKey(null);
+      return;
+    }
+    setIdempotencyKey(crypto.randomUUID());
+  }, [selectionSignature]);
+
+  const confirmMutation = useMutation({
+    mutationFn: ({ payload, key }: { payload: ConfirmMealRequest; key: string }) =>
+      apiClient.meals.confirm(payload, key),
+    onSuccess: async (loggedMeal) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.grocery.list }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.meals.history }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.history.all }),
+      ]);
+
+      clearMealSession(mealSession?.sessionId);
+
+      showToast({
+        title: 'Meal logged to your diary',
+        description: `${loggedMeal.title}${
+          loggedMeal.rescueSideTitle ? ` + ${loggedMeal.rescueSideTitle}` : ''
+        } · ${Math.round(loggedMeal.totalCalories)} kcal · ${Math.round(loggedMeal.totalProteinG)}g protein`,
+      });
+
+      navigate('/', { replace: true });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError) {
+        if (error.status === 409) {
+          setConfirmError(
+            error.message ||
+              'Inventory or meal session conflict: an ingredient batch may have changed. Please review your selection or generate fresh options.',
+          );
+          return;
+        }
+        setConfirmError(error.message || 'Unable to confirm and log this meal. Please try again.');
+        return;
+      }
+      setConfirmError('Unable to confirm and log this meal right now. Please try again.');
+    },
+  });
 
   if (!mealSession || mealSession.options.length === 0) {
     return (
@@ -88,12 +151,12 @@ export function MealOptionsPage() {
       : null;
 
   async function handleSelectOption(option: MealOptionDto) {
-    if (!mealSession || checkingOptionIndex !== null) {
+    if (!mealSession || checkingOptionIndex !== null || confirmMutation.isPending) {
       return;
     }
 
     setRescueError(null);
-    setConfirmNotice(null);
+    setConfirmError(null);
     setCheckingOptionIndex(option.optionIndex);
 
     try {
@@ -118,6 +181,7 @@ export function MealOptionsPage() {
 
   function handleAddSideDish() {
     if (!pendingRescue || !pendingRescue.sideDish) return;
+    setConfirmError(null);
     setSelectedOptionIndex(pendingRescue.selectedOptionIndex);
     setAcceptedSideDish(pendingRescue.sideDish);
     setPendingRescue(null);
@@ -125,16 +189,32 @@ export function MealOptionsPage() {
 
   function handleSkipSideDish() {
     if (!pendingRescue) return;
+    setConfirmError(null);
     setSelectedOptionIndex(pendingRescue.selectedOptionIndex);
     setAcceptedSideDish(null);
     setPendingRescue(null);
   }
 
   function handleConfirmAndCook() {
-    if (!selectedOption) return;
-    setConfirmNotice(
-      `Ready to cook "${selectedOption.title}"${acceptedSideDish ? ` + ${acceptedSideDish.title}` : ''}. Meal logging will connect in the next step.`,
-    );
+    if (!mealSession || !selectedOption || confirmMutation.isPending) {
+      return;
+    }
+
+    setConfirmError(null);
+    const activeKey = idempotencyKey ?? crypto.randomUUID();
+    if (!idempotencyKey) {
+      setIdempotencyKey(activeKey);
+    }
+
+    confirmMutation.mutate({
+      payload: {
+        sessionId: mealSession.sessionId,
+        selectedOptionIndex: selectedOption.optionIndex,
+        includeRescueSideDish,
+        idempotencyKey: activeKey,
+      },
+      key: activeKey,
+    });
   }
 
   return (
@@ -232,17 +312,6 @@ export function MealOptionsPage() {
         </div>
       )}
 
-      {/* Confirmation Notice (placeholder hook for Story 4.1) */}
-      {confirmNotice && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-lg border border-status-freshBorder bg-status-freshBg px-4 py-3 text-sm text-status-freshText"
-        >
-          <Check className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="flex-1">{confirmNotice}</div>
-        </div>
-      )}
-
       {/* 3-Meal Options Grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {mealSession.options.map((option) => (
@@ -251,7 +320,7 @@ export function MealOptionsPage() {
             option={option}
             isSelected={selectedOptionIndex === option.optionIndex}
             isChecking={checkingOptionIndex === option.optionIndex}
-            isDisabled={checkingOptionIndex !== null}
+            isDisabled={checkingOptionIndex !== null || confirmMutation.isPending}
             onSelect={() => handleSelectOption(option)}
           />
         ))}
@@ -263,6 +332,8 @@ export function MealOptionsPage() {
           selectedMeal={selectedOption}
           acceptedSideDish={acceptedSideDish}
           onConfirmAndCook={handleConfirmAndCook}
+          isSubmitting={confirmMutation.isPending}
+          error={confirmError}
         />
       )}
 

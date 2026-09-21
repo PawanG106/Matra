@@ -8,4 +8,6 @@ import java.util.UUID;
 public interface GroceryItemRepository extends JpaRepository<GroceryItem, UUID> {
 
     List<GroceryItem> findByUserIdOrderByCreatedAtDesc(UUID userId);
+
+    boolean existsByUserIdAndIngredientIdAndIsPurchasedFalse(UUID userId, UUID ingredientId);
 }

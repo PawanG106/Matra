@@ -1,4 +1,4 @@
-import { ChefHat, Flame, Sparkles } from 'lucide-react';
+import { AlertCircle, ChefHat, Flame, Loader2, Sparkles } from 'lucide-react';
 import type { MealOptionDto, RescueSideDishDto } from '../../lib/api-client';
 import { combineMacros, formatMacroValue } from './meal-formatters';
 
@@ -6,12 +6,16 @@ export interface StickyConfirmationBarProps {
   selectedMeal: MealOptionDto;
   acceptedSideDish: RescueSideDishDto | null;
   onConfirmAndCook: () => void;
+  isSubmitting?: boolean;
+  error?: string | null;
 }
 
 export function StickyConfirmationBar({
   selectedMeal,
   acceptedSideDish,
   onConfirmAndCook,
+  isSubmitting = false,
+  error = null,
 }: StickyConfirmationBarProps) {
   const combinedMacros = combineMacros(selectedMeal.macros, acceptedSideDish);
 
@@ -21,6 +25,16 @@ export function StickyConfirmationBar({
       aria-label="Selected meal confirmation"
       className="sticky bottom-4 z-30 rounded-xl border border-brand-border bg-surface p-4 shadow-drawer"
     >
+      {error && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start gap-2 rounded-lg border border-status-urgentBorder bg-status-urgentBg px-3 py-2 text-xs font-medium text-status-urgentText sm:text-sm"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/* Selected Meal Title + Optional Rescue Side Dish Badge */}
         <div className="min-w-0 space-y-1">
@@ -75,11 +89,23 @@ export function StickyConfirmationBar({
 
           <button
             type="button"
+            disabled={isSubmitting}
+            aria-busy={isSubmitting}
+            aria-live="polite"
             onClick={onConfirmAndCook}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-brand-primary px-5 py-2.5 text-sm font-semibold text-ink-onBrand transition-colors hover:bg-brand-hover"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-brand-primary px-5 py-2.5 text-sm font-semibold text-ink-onBrand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-70"
           >
-            <ChefHat className="h-4 w-4" />
-            <span>Confirm &amp; Cook</span>
+            {isSubmitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Confirming...</span>
+              </>
+            ) : (
+              <>
+                <ChefHat className="h-4 w-4" />
+                <span>Confirm &amp; Cook</span>
+              </>
+            )}
           </button>
         </div>
       </div>

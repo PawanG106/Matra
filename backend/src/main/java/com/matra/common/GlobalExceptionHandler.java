@@ -8,10 +8,12 @@ import com.matra.grocery.DietaryPreferenceViolationException;
 import com.matra.inventory.InvalidBatchStateException;
 import com.matra.inventory.InventoryAccessDeniedException;
 import com.matra.inventory.InventoryBatchNotFoundException;
+import com.matra.meals.InsufficientInventoryException;
 import com.matra.meals.InsufficientStockException;
 import com.matra.meals.InvalidMealOptionException;
 import com.matra.meals.MealSessionAccessDeniedException;
 import com.matra.meals.MealSessionNotFoundException;
+import com.matra.meals.MissingIdempotencyKeyException;
 import com.matra.meals.ProfileRequiredException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -78,6 +80,16 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InsufficientStockException.class)
     public ResponseEntity<Map<String, Object>> handleInsufficientStock(InsufficientStockException ex) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(InsufficientInventoryException.class)
+    public ResponseEntity<Map<String, Object>> handleInsufficientInventory(InsufficientInventoryException ex) {
+        return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(MissingIdempotencyKeyException.class)
+    public ResponseEntity<Map<String, Object>> handleMissingIdempotencyKey(MissingIdempotencyKeyException ex) {
         return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 

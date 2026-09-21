@@ -45,3 +45,18 @@ export function loadMealSession(sessionId?: string | null): MealGenerationRespon
     return null;
   }
 }
+
+export function clearMealSession(sessionId?: string | null): void {
+  try {
+    const latestId = sessionStorage.getItem(LATEST_SESSION_KEY);
+    const targetId = sessionId ?? latestId;
+    if (targetId) {
+      sessionStorage.removeItem(`${SESSION_KEY_PREFIX}${targetId}`);
+    }
+    if (!sessionId || latestId === sessionId) {
+      sessionStorage.removeItem(LATEST_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsing contexts.
+  }
+}
