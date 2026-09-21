@@ -4,6 +4,7 @@ import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { ProtectedRoute, PublicOnlyRoute } from './features/auth/RouteGuards';
 import { DashboardPage } from './features/dashboard/DashboardPage';
+import { MealHistoryPage } from './features/history/MealHistoryPage';
 import { InventoryPage } from './features/inventory/InventoryPage';
 import { MealOptionsPage } from './features/meal-builder/MealOptionsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
@@ -30,15 +31,7 @@ export function App() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/meals/options" element={<MealOptionsPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
-          <Route
-            path="/history"
-            element={
-              <SectionPlaceholder
-                title="Meal History"
-                description="Review cooked meals and daily macro intake."
-              />
-            }
-          />
+          <Route path="/history" element={<MealHistoryPage />} />
           <Route
             path="/grocery"
             element={

@@ -11,6 +11,8 @@ import com.matra.inventory.InventoryBatchNotFoundException;
 import com.matra.meals.InsufficientInventoryException;
 import com.matra.meals.InsufficientStockException;
 import com.matra.meals.InvalidMealOptionException;
+import com.matra.meals.MealLogAccessDeniedException;
+import com.matra.meals.MealLogNotFoundException;
 import com.matra.meals.MealSessionAccessDeniedException;
 import com.matra.meals.MealSessionNotFoundException;
 import com.matra.meals.MissingIdempotencyKeyException;
@@ -100,6 +102,16 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MealSessionAccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleMealSessionAccessDenied(MealSessionAccessDeniedException ex) {
+        return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    @ExceptionHandler(MealLogNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleMealLogNotFound(MealLogNotFoundException ex) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(MealLogAccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleMealLogAccessDenied(MealLogAccessDeniedException ex) {
         return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 

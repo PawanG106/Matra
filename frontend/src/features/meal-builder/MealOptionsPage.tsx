@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -64,6 +64,7 @@ export function MealOptionsPage() {
   const [pendingRescue, setPendingRescue] = useState<RescueCheckResponse | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const autoSelectedSessionRef = useRef<string | null>(null);
 
   const includeRescueSideDish = Boolean(acceptedSideDish);
   const selectionSignature =
@@ -118,6 +119,22 @@ export function MealOptionsPage() {
       setConfirmError('Unable to confirm and log this meal right now. Please try again.');
     },
   });
+
+  const sessionId = mealSession?.sessionId ?? null;
+  const singleOption =
+    mealSession && mealSession.options.length === 1 ? mealSession.options[0] : null;
+
+  useEffect(() => {
+    if (!sessionId || !singleOption) {
+      return;
+    }
+    if (autoSelectedSessionRef.current === sessionId) {
+      return;
+    }
+    autoSelectedSessionRef.current = sessionId;
+    void handleSelectOption(singleOption);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, singleOption]);
 
   if (!mealSession || mealSession.options.length === 0) {
     return (
@@ -312,8 +329,14 @@ export function MealOptionsPage() {
         </div>
       )}
 
-      {/* 3-Meal Options Grid */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {/* Meal Options Grid */}
+      <div
+        className={
+          mealSession.options.length === 1
+            ? 'grid grid-cols-1 gap-4 lg:max-w-2xl'
+            : 'grid grid-cols-1 gap-4 lg:grid-cols-3'
+        }
+      >
         {mealSession.options.map((option) => (
           <MealOptionCard
             key={option.optionIndex}

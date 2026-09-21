@@ -334,15 +334,37 @@ export interface BatchDeductionDto {
 }
 
 export interface MealLogItemDto {
+  id: string;
   ingredientId: string;
-  canonicalName: string;
-  deductedGrams: number;
-  calories: number;
-  proteinG: number;
-  carbsG: number;
-  fatsG: number;
-  isRescueSide: boolean;
+  ingredientName: string;
+  gramsUsed: number;
+  weighingMode: string;
+  isRescueItem: boolean;
   batchDeductions?: BatchDeductionDto[];
+}
+
+export interface MissingIngredientDto {
+  ingredientId: string;
+  ingredientName: string;
+  requiredGrams: number;
+  availableGrams: number;
+  deficitGrams: number;
+}
+
+export interface MealHistoryItemDto {
+  id: string;
+  mealSlot: MealSlot;
+  title: string;
+  rescueSideTitle: string | null;
+  cookedAt: string;
+  totalCalories: number;
+  totalProteinG: number;
+  totalCarbsG: number;
+  totalFatsG: number;
+  cookingSteps: string[];
+  items: MealLogItemDto[];
+  canCookAgain: boolean;
+  missingIngredients: MissingIngredientDto[];
 }
 
 export interface MealLogDto {
@@ -459,6 +481,11 @@ export const apiClient = {
         method: 'POST',
         body: payload,
         idempotencyKey,
+      }),
+    getHistory: () => apiRequest<MealHistoryItemDto[]>('/meals/history'),
+    prepareCookAgain: (mealLogId: string) =>
+      apiRequest<MealGenerationResponse>(`/meals/history/${mealLogId}/prepare`, {
+        method: 'POST',
       }),
   },
   grocery: {

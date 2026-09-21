@@ -6,12 +6,19 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface InventoryBatchRepository extends JpaRepository<InventoryBatch, UUID> {
+
+    interface IngredientStockProjection {
+        UUID getIngredientId();
+
+        BigDecimal getTotalRemainingGrams();
+    }
 
     @Query("""
             SELECT b FROM InventoryBatch b
@@ -42,4 +49,13 @@ public interface InventoryBatchRepository extends JpaRepository<InventoryBatch, 
             WHERE b.id = :batchId
             """)
     Optional<InventoryBatch> findByIdWithIngredient(@Param("batchId") UUID batchId);
+
+    @Query("""
+            SELECT b.ingredient.id AS ingredientId, SUM(b.remainingGrams) AS totalRemainingGrams
+            FROM InventoryBatch b
+            WHERE b.userId = :userId
+              AND b.status = com.matra.inventory.BatchStatus.ACTIVE
+            GROUP BY b.ingredient.id
+            """)
+    List<IngredientStockProjection> sumActiveRemainingGramsByUserId(@Param("userId") UUID userId);
 }
