@@ -371,6 +371,15 @@ class MealHistoryIntegrationTest {
         UUID sessionId = UUID.fromString(objectMapper.readTree(prepareResult.getResponse().getContentAsString())
                 .get("sessionId").asText());
         createdRedisKeys.add(MealGenerationService.SESSION_KEY_PREFIX + sessionId);
+        createdRedisKeys.add(MealGenerationService.USER_ACTIVE_SESSION_KEY_PREFIX + user.userId());
+
+        // Active session recovery after prepare -> 200 OK
+        mockMvc.perform(get("/api/v1/meals/sessions/active")
+                        .header("Authorization", "Bearer " + user.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value(sessionId.toString()))
+                .andExpect(jsonPath("$.mealSlot").value("DINNER"))
+                .andExpect(jsonPath("$.options[0].title").value("Paneer Tomato Skillet"));
 
         // 2. Rescue Check
         mockMvc.perform(post("/api/v1/meals/" + sessionId + "/rescue-check")
@@ -379,6 +388,13 @@ class MealHistoryIntegrationTest {
                         .content(objectMapper.writeValueAsString(new RescueCheckRequest(0))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rescueTriggered").value(false));
+
+        // Active session recovery reflects saved selectedOptionIndex -> 200 OK
+        mockMvc.perform(get("/api/v1/meals/sessions/active")
+                        .header("Authorization", "Bearer " + user.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value(sessionId.toString()))
+                .andExpect(jsonPath("$.selectedOptionIndex").value(0));
 
         // 3. Confirm Meal
         mockMvc.perform(post("/api/v1/meals/confirm")
@@ -389,6 +405,11 @@ class MealHistoryIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Paneer Tomato Skillet"))
                 .andExpect(jsonPath("$.totalCalories").value(350));
+
+        // Active session cleared after confirm -> 204 No Content
+        mockMvc.perform(get("/api/v1/meals/sessions/active")
+                        .header("Authorization", "Bearer " + user.token()))
+                .andExpect(status().isNoContent());
 
         // Verify inventory deducted again and new meal_logs row created
         InventoryBatch paneerBatchAfter = inventoryBatchRepository.findById(restockedPaneerBatchId).orElseThrow();

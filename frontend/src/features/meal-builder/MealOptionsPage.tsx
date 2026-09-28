@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
-  ChefHat,
   Clock,
   Flame,
   Loader2,
@@ -29,7 +28,12 @@ import { LeftoverRescueModal } from './LeftoverRescueModal';
 import { MacroShortfallBanner } from './MacroShortfallBanner';
 import { StickyConfirmationBar } from './StickyConfirmationBar';
 import { formatGrams, formatMacroValue, getScaleReadyBadge } from './meal-formatters';
-import { clearMealSession, formatMealSlotLabel, loadMealSession } from './meal-session';
+import {
+  clearMealSession,
+  formatMealSlotLabel,
+  loadMealSession,
+  saveMealSession,
+} from './meal-session';
 
 interface MealOptionsLocationState {
   mealSession?: MealGenerationResponse;
@@ -55,10 +59,16 @@ export function MealOptionsPage() {
   const { showToast } = useToast();
 
   const state = (location.state as MealOptionsLocationState | null) ?? null;
-  const mealSession = state?.mealSession ?? loadMealSession();
+  const initialSession = state?.mealSession ?? loadMealSession();
 
-  const [selectedOptionIndex, setSelectedOptionIndex] = useState<number | null>(null);
-  const [acceptedSideDish, setAcceptedSideDish] = useState<RescueSideDishDto | null>(null);
+  const [mealSession, setMealSession] = useState<MealGenerationResponse | null>(initialSession);
+  const [isHydrating, setIsHydrating] = useState<boolean>(() => !initialSession);
+  const [selectedOptionIndex, setSelectedOptionIndex] = useState<number | null>(
+    () => initialSession?.selectedOptionIndex ?? null,
+  );
+  const [acceptedSideDish, setAcceptedSideDish] = useState<RescueSideDishDto | null>(
+    () => initialSession?.rescueSideDish ?? null,
+  );
   const [checkingOptionIndex, setCheckingOptionIndex] = useState<number | null>(null);
   const [rescueError, setRescueError] = useState<string | null>(null);
   const [pendingRescue, setPendingRescue] = useState<RescueCheckResponse | null>(null);
@@ -89,6 +99,7 @@ export function MealOptionsPage() {
         queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.grocery.list }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.meals.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.meals.history }),
         queryClient.invalidateQueries({ queryKey: queryKeys.history.all }),
       ]);
@@ -120,12 +131,45 @@ export function MealOptionsPage() {
     },
   });
 
+  useEffect(() => {
+    if (mealSession) {
+      setIsHydrating(false);
+      return;
+    }
+
+    let isCancelled = false;
+    setIsHydrating(true);
+
+    apiClient.meals
+      .getActiveSession()
+      .then((activeSession) => {
+        if (isCancelled) return;
+        if (activeSession && activeSession.options.length > 0) {
+          saveMealSession(activeSession);
+          setMealSession(activeSession);
+          setSelectedOptionIndex(activeSession.selectedOptionIndex ?? null);
+          setAcceptedSideDish(activeSession.rescueSideDish ?? null);
+          setIsHydrating(false);
+          return;
+        }
+        navigate('/', { replace: true });
+      })
+      .catch(() => {
+        if (isCancelled) return;
+        navigate('/', { replace: true });
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [mealSession, navigate]);
+
   const sessionId = mealSession?.sessionId ?? null;
   const singleOption =
     mealSession && mealSession.options.length === 1 ? mealSession.options[0] : null;
 
   useEffect(() => {
-    if (!sessionId || !singleOption) {
+    if (!sessionId || !singleOption || selectedOptionIndex !== null) {
       return;
     }
     if (autoSelectedSessionRef.current === sessionId) {
@@ -134,32 +178,26 @@ export function MealOptionsPage() {
     autoSelectedSessionRef.current = sessionId;
     void handleSelectOption(singleOption);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, singleOption]);
+  }, [sessionId, singleOption, selectedOptionIndex]);
 
-  if (!mealSession || mealSession.options.length === 0) {
+  if (isHydrating) {
     return (
       <section className="mx-auto max-w-xl rounded-xl border border-border-subtle bg-surface p-card text-center shadow-card">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-surface-muted text-brand-accent">
-          <ChefHat className="h-5 w-5" />
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-surface-muted text-brand-primary">
+          <Loader2 className="h-5 w-5 animate-spin" />
         </div>
         <h1 className="mt-4 text-lg font-semibold text-ink-primary">
-          No Active Meal Session Found
+          Restoring Your Meal Session
         </h1>
         <p className="mt-1.5 text-sm text-ink-secondary">
-          Your generated meal options have expired or haven&apos;t been created yet. Head back to
-          the dashboard to generate fresh options from your kitchen inventory.
+          Checking for active generated meal options...
         </p>
-        <div className="mt-5">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 rounded-md bg-brand-primary px-4 py-2 text-sm font-medium text-ink-onBrand transition-colors hover:bg-brand-hover"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Back to Dashboard</span>
-          </Link>
-        </div>
       </section>
     );
+  }
+
+  if (!mealSession || mealSession.options.length === 0) {
+    return null;
   }
 
   const selectedOption =
@@ -184,6 +222,11 @@ export function MealOptionsPage() {
         setSelectedOptionIndex(option.optionIndex);
         setAcceptedSideDish(null);
         setPendingRescue(null);
+        saveMealSession({
+          ...mealSession,
+          selectedOptionIndex: option.optionIndex,
+          rescueSideDish: null,
+        });
       }
     } catch (error) {
       const message =
@@ -197,19 +240,29 @@ export function MealOptionsPage() {
   }
 
   function handleAddSideDish() {
-    if (!pendingRescue || !pendingRescue.sideDish) return;
+    if (!pendingRescue || !pendingRescue.sideDish || !mealSession) return;
     setConfirmError(null);
     setSelectedOptionIndex(pendingRescue.selectedOptionIndex);
     setAcceptedSideDish(pendingRescue.sideDish);
     setPendingRescue(null);
+    saveMealSession({
+      ...mealSession,
+      selectedOptionIndex: pendingRescue.selectedOptionIndex,
+      rescueSideDish: pendingRescue.sideDish,
+    });
   }
 
   function handleSkipSideDish() {
-    if (!pendingRescue) return;
+    if (!pendingRescue || !mealSession) return;
     setConfirmError(null);
     setSelectedOptionIndex(pendingRescue.selectedOptionIndex);
     setAcceptedSideDish(null);
     setPendingRescue(null);
+    saveMealSession({
+      ...mealSession,
+      selectedOptionIndex: pendingRescue.selectedOptionIndex,
+      rescueSideDish: null,
+    });
   }
 
   function handleConfirmAndCook() {

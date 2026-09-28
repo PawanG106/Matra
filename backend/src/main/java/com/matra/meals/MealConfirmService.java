@@ -141,6 +141,7 @@ public class MealConfirmService {
         MealLog savedLog = mealLogRepository.saveAndFlush(mealLog);
 
         stringRedisTemplate.delete(sessionCacheKey);
+        stringRedisTemplate.delete(MealGenerationService.USER_ACTIVE_SESSION_KEY_PREFIX + userId);
         stringRedisTemplate.delete(DASHBOARD_CACHE_KEY_PREFIX + userId + ":" + LocalDate.now());
 
         DashboardSummaryResponse macroSummary = dashboardService.getSummary(userId);

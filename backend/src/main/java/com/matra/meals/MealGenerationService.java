@@ -24,13 +24,15 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class MealGenerationService {
 
     public static final String SESSION_KEY_PREFIX = "matra:meal-session:";
-    private static final Duration SESSION_TTL = Duration.ofMinutes(30);
+    public static final String USER_ACTIVE_SESSION_KEY_PREFIX = "matra:user-active-meal-session:";
+    public static final Duration SESSION_TTL = Duration.ofMinutes(30);
     private static final int EXPIRY_URGENCY_DAYS = 2;
 
     private final UserProfileRepository userProfileRepository;
@@ -219,8 +221,57 @@ public class MealGenerationService {
         );
         try {
             stringRedisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(payload), SESSION_TTL);
+            stringRedisTemplate.opsForValue().set(
+                    USER_ACTIVE_SESSION_KEY_PREFIX + userId,
+                    sessionId.toString(),
+                    SESSION_TTL
+            );
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize meal generation session", e);
         }
+    }
+
+    /**
+     * Loads the user's currently active meal session from Redis, if present and valid.
+     */
+    public Optional<MealGenerationResponse> getActiveSession(UUID userId) {
+        String activeSessionIdRaw = stringRedisTemplate.opsForValue().get(USER_ACTIVE_SESSION_KEY_PREFIX + userId);
+        if (activeSessionIdRaw == null || activeSessionIdRaw.isBlank()) {
+            return Optional.empty();
+        }
+
+        UUID sessionId;
+        try {
+            sessionId = UUID.fromString(activeSessionIdRaw.trim());
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+
+        String rawPayload = stringRedisTemplate.opsForValue().get(SESSION_KEY_PREFIX + sessionId);
+        if (rawPayload == null || rawPayload.isBlank()) {
+            return Optional.empty();
+        }
+
+        try {
+            MealSessionPayload payload = objectMapper.readValue(rawPayload, MealSessionPayload.class);
+            if (!userId.equals(payload.userId())) {
+                return Optional.empty();
+            }
+            return Optional.of(MealGenerationResponse.fromSession(payload));
+        } catch (JsonProcessingException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Clears the user's active meal session pointer and its cached session payload from Redis.
+     */
+    public void clearActiveSession(UUID userId) {
+        String activeKey = USER_ACTIVE_SESSION_KEY_PREFIX + userId;
+        String activeSessionIdRaw = stringRedisTemplate.opsForValue().get(activeKey);
+        if (activeSessionIdRaw != null && !activeSessionIdRaw.isBlank()) {
+            stringRedisTemplate.delete(SESSION_KEY_PREFIX + activeSessionIdRaw.trim());
+        }
+        stringRedisTemplate.delete(activeKey);
     }
 }

@@ -1,10 +1,22 @@
-import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ChefHat, Clock, Loader2, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../components/ToastContext';
-import { ApiError, apiClient, type MealSlot } from '../../lib/api-client';
-import { MEAL_SLOT_OPTIONS, saveMealSession } from './meal-session';
+import {
+  ApiError,
+  apiClient,
+  type MealGenerationResponse,
+  type MealSlot,
+} from '../../lib/api-client';
+import { queryKeys } from '../../lib/query-keys';
+import {
+  MEAL_SLOT_OPTIONS,
+  clearMealSession,
+  formatMealSlotLabel,
+  loadMealSession,
+  saveMealSession,
+} from './meal-session';
 
 export interface MealGeneratorHeroCardProps {
   prioritizeExpiring: boolean;
@@ -18,8 +30,30 @@ export function MealGeneratorHeroCard({
   urgentExpiringCount = 0,
 }: MealGeneratorHeroCardProps) {
   const [selectedSlot, setSelectedSlot] = useState<MealSlot>('BREAKFAST');
+  const [localSession, setLocalSession] = useState<MealGenerationResponse | null>(() =>
+    loadMealSession(),
+  );
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { showToast } = useToast();
+
+  const activeSessionQuery = useQuery({
+    queryKey: queryKeys.meals.activeSession,
+    queryFn: apiClient.meals.getActiveSession,
+  });
+
+  useEffect(() => {
+    if (activeSessionQuery.data && activeSessionQuery.data.options.length > 0) {
+      saveMealSession(activeSessionQuery.data);
+      setLocalSession(activeSessionQuery.data);
+    }
+  }, [activeSessionQuery.data]);
+
+  const activeSession =
+    (activeSessionQuery.data && activeSessionQuery.data.options.length > 0
+      ? activeSessionQuery.data
+      : null) ??
+    (localSession && localSession.options.length > 0 ? localSession : null);
 
   const selectedSlotLabel =
     MEAL_SLOT_OPTIONS.find((slot) => slot.value === selectedSlot)?.label ?? selectedSlot;
@@ -28,6 +62,8 @@ export function MealGeneratorHeroCard({
     mutationFn: apiClient.meals.generate,
     onSuccess: (response) => {
       saveMealSession(response);
+      setLocalSession(response);
+      queryClient.setQueryData(queryKeys.meals.activeSession, response);
       navigate('/meals/options', {
         state: { mealSession: response },
       });
@@ -43,6 +79,38 @@ export function MealGeneratorHeroCard({
       }
     },
   });
+
+  const discardMutation = useMutation({
+    mutationFn: apiClient.meals.discardActiveSession,
+    onSuccess: () => {
+      clearMealSession(activeSession?.sessionId);
+      setLocalSession(null);
+      queryClient.setQueryData(queryKeys.meals.activeSession, null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meals.activeSession });
+    },
+    onError: (error) => {
+      showToast({
+        title: 'Unable to discard meal session',
+        description:
+          error instanceof ApiError
+            ? error.message
+            : 'Please try again in a moment.',
+      });
+    },
+  });
+
+  const handleResumeSession = () => {
+    if (!activeSession) return;
+    saveMealSession(activeSession);
+    navigate('/meals/options', {
+      state: { mealSession: activeSession },
+    });
+  };
+
+  const handleDiscardSession = () => {
+    if (discardMutation.isPending) return;
+    discardMutation.mutate();
+  };
 
   const handleGenerate = () => {
     generateMutation.mutate({
@@ -79,6 +147,51 @@ export function MealGeneratorHeroCard({
             </p>
           </div>
         </div>
+
+        {/* Inline Active Meal Session Resume Strip */}
+        {activeSession && (
+          <div
+            role="region"
+            aria-label="Active meal session"
+            style={{
+              backgroundColor: 'var(--brand-primary-tint)',
+              borderColor: 'var(--brand-primary-border)',
+            }}
+            className="rounded-lg border px-3.5 py-3"
+          >
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-ink-primary">
+                  <span className="tabular-nums font-bold text-brand-primary">
+                    {activeSession.options.length}
+                  </span>{' '}
+                  {formatMealSlotLabel(activeSession.mealSlot)}{' '}
+                  {activeSession.options.length === 1 ? 'option' : 'options'} ready to cook
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={discardMutation.isPending || generateMutation.isPending}
+                  onClick={handleResumeSession}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-brand-primary px-3 py-2 text-xs font-semibold text-ink-onBrand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span>Resume Meal Options →</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={discardMutation.isPending || generateMutation.isPending}
+                  onClick={handleDiscardSession}
+                  className="inline-flex items-center justify-center rounded-md border border-border-strong bg-surface px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {discardMutation.isPending ? 'Discarding...' : 'Discard'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Meal Slot Selector Pills */}
         <div>

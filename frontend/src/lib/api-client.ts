@@ -295,6 +295,8 @@ export interface MealGenerationResponse {
   shortfallProteinG?: number;
   shortfallCalories?: number;
   recommendedProteinStaples?: ProteinStapleSuggestion[];
+  selectedOptionIndex?: number | null;
+  rescueSideDish?: RescueSideDishDto | null;
 }
 
 export interface GenerateMealsRequest {
@@ -484,6 +486,14 @@ export const apiClient = {
       apiRequest<MealGenerationResponse>('/meals/generate', {
         method: 'POST',
         body: payload,
+      }),
+    getActiveSession: async (): Promise<MealGenerationResponse | null> => {
+      const response = await apiRequest<MealGenerationResponse | undefined>('/meals/sessions/active');
+      return response ?? null;
+    },
+    discardActiveSession: () =>
+      apiRequest<void>('/meals/sessions/active', {
+        method: 'DELETE',
       }),
     checkRescue: (sessionId: string, selectedOptionIndex: number) =>
       apiRequest<RescueCheckResponse>(`/meals/${sessionId}/rescue-check`, {

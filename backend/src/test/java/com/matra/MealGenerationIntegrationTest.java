@@ -41,6 +41,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -256,5 +258,84 @@ class MealGenerationIntegrationTest {
                 .andExpect(jsonPath("$.message").value("Add at least one active ingredient to your inventory before generating meals"));
 
         verifyNoInteractions(aiProviderRouter);
+    }
+
+    @Test
+    void activeSessionRecoveryLifecycleAfterGenerateAndDelete() throws Exception {
+        String token = registerAndGetToken("meals-active@matra.app");
+        upsertVeganProfile(token);
+
+        // No active session initially -> 204 No Content
+        mockMvc.perform(get("/api/v1/meals/sessions/active")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        IngredientCatalog tofu = findCatalogIngredient("Tofu");
+        IngredientCatalog brownRice = findCatalogIngredient("Brown Rice (Raw/Dry)");
+        addBatch(token, tofu, new BigDecimal("400.00"), StorageLocation.FRIDGE, LocalDate.now().plusDays(5));
+        addBatch(token, brownRice, new BigDecimal("1000.00"), StorageLocation.PANTRY, LocalDate.now().plusDays(60));
+
+        LlmMealGenerationResponse mockedLlmResponse = new LlmMealGenerationResponse(List.of(
+                new LlmMealOption(
+                        "Tofu Rice Bowl",
+                        15,
+                        List.of(
+                                new MealIngredientLine(tofu.getId(), tofu.getCanonicalName(), new BigDecimal("200.00"), new BigDecimal("200.00"), "RAW"),
+                                new MealIngredientLine(brownRice.getId(), brownRice.getCanonicalName(), new BigDecimal("100.00"), new BigDecimal("250.00"), "COOKED")
+                        ),
+                        List.of(),
+                        List.of("Cook rice", "Pan-sear tofu")
+                ),
+                new LlmMealOption(
+                        "Tofu Stir Fry",
+                        15,
+                        List.of(new MealIngredientLine(tofu.getId(), tofu.getCanonicalName(), new BigDecimal("200.00"), new BigDecimal("200.00"), "RAW")),
+                        List.of(),
+                        List.of("Stir fry tofu")
+                ),
+                new LlmMealOption(
+                        "Brown Rice Pilaf",
+                        20,
+                        List.of(new MealIngredientLine(brownRice.getId(), brownRice.getCanonicalName(), new BigDecimal("120.00"), new BigDecimal("300.00"), "COOKED")),
+                        List.of(),
+                        List.of("Simmer rice")
+                )
+        ));
+
+        when(aiProviderRouter.callStructured(any(), any(), eq(LlmMealGenerationResponse.class)))
+                .thenReturn(mockedLlmResponse);
+
+        MvcResult generateResult = mockMvc.perform(post("/api/v1/meals/generate")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "mealSlot": "LUNCH", "prioritizeExpiring": false }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode generatedJson = objectMapper.readTree(generateResult.getResponse().getContentAsString());
+        String sessionId = generatedJson.get("sessionId").asText();
+
+        // Active session recovery -> 200 OK with matching payload
+        mockMvc.perform(get("/api/v1/meals/sessions/active")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value(sessionId))
+                .andExpect(jsonPath("$.mealSlot").value("LUNCH"))
+                .andExpect(jsonPath("$.options", hasSize(3)))
+                .andExpect(jsonPath("$.options[0].title").value("Tofu Rice Bowl"));
+
+        // Clear active session -> 204 No Content
+        mockMvc.perform(delete("/api/v1/meals/sessions/active")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        // Subsequent GET -> 204 No Content and session key deleted from Redis
+        mockMvc.perform(get("/api/v1/meals/sessions/active")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        assertThat(stringRedisTemplate.opsForValue().get(MealGenerationService.SESSION_KEY_PREFIX + sessionId)).isNull();
     }
 }

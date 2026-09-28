@@ -24,6 +24,7 @@ export const queryKeys = {
   },
   meals: {
     all: ['meals'] as const,
+    activeSession: ['meals', 'active-session'] as const,
     history: ['meals', 'history'] as const,
     session: (sessionId: string) => ['meals', 'session', sessionId] as const,
   },

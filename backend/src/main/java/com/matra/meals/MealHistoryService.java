@@ -18,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -31,7 +30,6 @@ import java.util.UUID;
 public class MealHistoryService {
 
     private static final String UNTRACKED_BASIC = "UNTRACKED_BASIC";
-    private static final Duration SESSION_TTL = Duration.ofMinutes(30);
     private static final int DEFAULT_PREP_MINUTES = 15;
 
     private final MealLogRepository mealLogRepository;
@@ -334,7 +332,16 @@ public class MealHistoryService {
     private void cacheSession(UUID sessionId, MealSessionPayload payload) {
         String key = MealGenerationService.SESSION_KEY_PREFIX + sessionId;
         try {
-            stringRedisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(payload), SESSION_TTL);
+            stringRedisTemplate.opsForValue().set(
+                    key,
+                    objectMapper.writeValueAsString(payload),
+                    MealGenerationService.SESSION_TTL
+            );
+            stringRedisTemplate.opsForValue().set(
+                    MealGenerationService.USER_ACTIVE_SESSION_KEY_PREFIX + payload.userId(),
+                    sessionId.toString(),
+                    MealGenerationService.SESSION_TTL
+            );
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize cook-again meal session", e);
         }
