@@ -13,6 +13,7 @@ import com.matra.inventory.InventoryBatchRepository;
 import com.matra.profile.DietaryPreference;
 import com.matra.profile.UserProfile;
 import com.matra.profile.UserProfileRepository;
+import com.matra.ratelimit.RateLimitService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,7 @@ public class MealGenerationService {
     private final MealMacroVerifier mealMacroVerifier;
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
+    private final RateLimitService rateLimitService;
 
     public MealGenerationService(
             UserProfileRepository userProfileRepository,
@@ -47,7 +49,8 @@ public class MealGenerationService {
             AiProviderRouter aiProviderRouter,
             MealMacroVerifier mealMacroVerifier,
             StringRedisTemplate stringRedisTemplate,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            RateLimitService rateLimitService
     ) {
         this.userProfileRepository = userProfileRepository;
         this.dashboardService = dashboardService;
@@ -56,6 +59,7 @@ public class MealGenerationService {
         this.mealMacroVerifier = mealMacroVerifier;
         this.stringRedisTemplate = stringRedisTemplate;
         this.objectMapper = objectMapper;
+        this.rateLimitService = rateLimitService;
     }
 
     @Transactional(readOnly = true)
@@ -68,6 +72,8 @@ public class MealGenerationService {
         if (inventoryByIngredient.isEmpty()) {
             throw new InsufficientStockException("Add at least one active ingredient to your inventory before generating meals");
         }
+
+        rateLimitService.consumeMealGenerationQuota(userId, request.mealSlot());
 
         DashboardSummaryResponse summary = dashboardService.getSummary(userId);
         MacroBreakdown remainingBudget = summary.remaining();

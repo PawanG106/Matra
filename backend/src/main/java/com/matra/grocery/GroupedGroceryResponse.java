@@ -11,6 +11,7 @@ public record GroupedGroceryResponse(
         List<GroceryItemDto> manualBasic,
         int totalCount,
         int purchasedCount,
-        List<QuickCommercePlatform> v2Platforms
+        List<QuickCommercePlatform> v2Platforms,
+        Integer remainingGenerations
 ) {
 }

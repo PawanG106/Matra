@@ -20,6 +20,9 @@ logging:
     com.matra: INFO
 
 matra:
+  ratelimit:
+    enabled: ${MATRA_RATELIMIT_ENABLED:true}
+
   security:
     jwt:
       secret: ${JWT_SECRET}

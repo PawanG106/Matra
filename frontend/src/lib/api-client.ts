@@ -69,11 +69,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       unauthorizedHandler?.();
     }
 
-    throw new ApiError(
-      response.status,
-      (errorBody as { message?: string } | null)?.message ?? response.statusText,
-      errorBody,
-    );
+    const parsedMessage =
+      (errorBody as { message?: string; error?: string; detail?: string } | null)?.message ||
+      (errorBody as { error?: string } | null)?.error ||
+      (errorBody as { detail?: string } | null)?.detail ||
+      response.statusText ||
+      (response.status === 429
+        ? 'Daily AI generation limit reached. Please try again tomorrow.'
+        : `Request failed with status ${response.status}`);
+
+    throw new ApiError(response.status, parsedMessage, errorBody);
   }
 
   if (response.status === 204) {
@@ -412,6 +417,7 @@ export interface GroupedGroceryResponse {
   macroGapSuggestion: GroceryItemDto[];
   manualBasic: GroceryItemDto[];
   v2Platforms?: string[];
+  remainingGenerations?: number | null;
 }
 
 export const apiClient = {
@@ -498,6 +504,10 @@ export const apiClient = {
   },
   grocery: {
     list: () => apiRequest<GroupedGroceryResponse>('/grocery'),
+    generateAi: () =>
+      apiRequest<GroupedGroceryResponse>('/grocery/generate-ai', {
+        method: 'POST',
+      }),
     add: (item: AddGroceryItemRequest) =>
       apiRequest<GroceryItemDto>('/grocery', {
         method: 'POST',

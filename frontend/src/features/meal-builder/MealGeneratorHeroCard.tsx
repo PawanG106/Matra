@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { AlertCircle, ChefHat, Loader2, Sparkles } from 'lucide-react';
+import { AlertCircle, ChefHat, Clock, Loader2, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useToast } from '../../components/ToastContext';
 import { ApiError, apiClient, type MealSlot } from '../../lib/api-client';
 import { MEAL_SLOT_OPTIONS, saveMealSession } from './meal-session';
 
@@ -18,6 +19,10 @@ export function MealGeneratorHeroCard({
 }: MealGeneratorHeroCardProps) {
   const [selectedSlot, setSelectedSlot] = useState<MealSlot>('BREAKFAST');
   const navigate = useNavigate();
+  const { showToast } = useToast();
+
+  const selectedSlotLabel =
+    MEAL_SLOT_OPTIONS.find((slot) => slot.value === selectedSlot)?.label ?? selectedSlot;
 
   const generateMutation = useMutation({
     mutationFn: apiClient.meals.generate,
@@ -27,6 +32,16 @@ export function MealGeneratorHeroCard({
         state: { mealSession: response },
       });
     },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 429) {
+        showToast({
+          title: `Daily limit reached for ${selectedSlotLabel}`,
+          description:
+            error.message ||
+            'You have already generated your allowed meal for this slot today.',
+        });
+      }
+    },
   });
 
   const handleGenerate = () => {
@@ -35,6 +50,11 @@ export function MealGeneratorHeroCard({
       prioritizeExpiring,
     });
   };
+
+  const isRateLimited =
+    generateMutation.isError &&
+    generateMutation.error instanceof ApiError &&
+    generateMutation.error.status === 429;
 
   const errorMessage = generateMutation.isError
     ? generateMutation.error instanceof ApiError
@@ -133,15 +153,34 @@ export function MealGeneratorHeroCard({
           </button>
         </div>
 
-        {errorMessage && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-md border border-status-urgentBorder bg-status-urgentBg px-3 py-2 text-xs text-status-urgentText"
-          >
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
+        {errorMessage &&
+          (isRateLimited ? (
+            <div
+              role="alert"
+              style={{
+                backgroundColor: 'var(--status-soon-bg)',
+                borderColor: 'var(--status-soon-accent)',
+                color: 'var(--status-soon-text)',
+              }}
+              className="flex items-start gap-2 rounded-md border px-3 py-2.5 text-xs"
+            >
+              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <div>
+                <div className="font-semibold">
+                  Daily cap reached for {selectedSlotLabel}
+                </div>
+                <p className="mt-0.5 opacity-90">{errorMessage}</p>
+              </div>
+            </div>
+          ) : (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-status-urgentBorder bg-status-urgentBg px-3 py-2 text-xs text-status-urgentText"
+            >
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          ))}
       </div>
 
       <div className="mt-4">

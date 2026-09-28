@@ -19,6 +19,7 @@ import com.matra.meals.MealSessionAccessDeniedException;
 import com.matra.meals.MealSessionNotFoundException;
 import com.matra.meals.MissingIdempotencyKeyException;
 import com.matra.meals.ProfileRequiredException;
+import com.matra.ratelimit.RateLimitExceededException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -140,6 +141,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(GroceryAccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleGroceryAccessDenied(GroceryAccessDeniedException ex) {
         return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleRateLimitExceeded(RateLimitExceededException ex) {
+        return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
     }
 
     private ResponseEntity<Map<String, Object>> buildErrorResponse(HttpStatus status, String message) {

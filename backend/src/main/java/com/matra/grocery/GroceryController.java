@@ -43,6 +43,13 @@ public class GroceryController {
                 .body(groceryService.addGroceryItems(user.id(), request));
     }
 
+    @PostMapping("/generate-ai")
+    public ResponseEntity<GroupedGroceryResponse> generateAiGroceryList(
+            @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        return ResponseEntity.ok(groceryService.generateAiGroceryList(user.id()));
+    }
+
     @PatchMapping("/{id}/toggle")
     public ResponseEntity<GroceryItemDto> togglePurchased(
             @AuthenticationPrincipal AuthenticatedUser user,

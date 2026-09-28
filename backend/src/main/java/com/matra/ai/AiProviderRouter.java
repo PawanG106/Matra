@@ -1,6 +1,9 @@
 package com.matra.ai;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.bedrock.converse.BedrockProxyChatModel;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
@@ -31,6 +34,8 @@ import java.util.Map;
 @Service
 public class AiProviderRouter {
 
+    private static final Logger log = LoggerFactory.getLogger(AiProviderRouter.class);
+
     private final AiProviderProperties properties;
     private final ObjectMapper objectMapper;
     private final Map<AiProviderType, ChatModel> modelCache = new EnumMap<>(AiProviderType.class);
@@ -40,8 +45,31 @@ public class AiProviderRouter {
         this.objectMapper = objectMapper;
     }
 
+    @PostConstruct
+    void logActiveProvider() {
+        AiProviderType active = getActiveProvider();
+        log.info("AiProviderRouter initialized -> activeProvider={}, model={}", active, getActiveModelName(active));
+    }
+
+    public AiProviderType getActiveProvider() {
+        return properties.getProvider() != null ? properties.getProvider() : AiProviderType.OLLAMA;
+    }
+
+    public String getActiveModelName() {
+        return getActiveModelName(getActiveProvider());
+    }
+
+    private String getActiveModelName(AiProviderType provider) {
+        return switch (provider) {
+            case OLLAMA -> properties.getOllama().getChatModel();
+            case GEMINI -> properties.getGemini().getChatModel();
+            case BEDROCK -> properties.getBedrock().getChatModel();
+            case OPENAI -> properties.getOpenai().getChatModel();
+        };
+    }
+
     public <T> T callStructured(String systemPrompt, String userPrompt, Class<T> responseType) {
-        AiProviderType provider = properties.getProvider() != null ? properties.getProvider() : AiProviderType.OLLAMA;
+        AiProviderType provider = getActiveProvider();
         try {
             ChatModel chatModel = getOrCreateChatModel(provider);
             BeanOutputConverter<T> outputConverter = new BeanOutputConverter<>(responseType, objectMapper);

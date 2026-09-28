@@ -1,43 +1,71 @@
 package com.matra.grocery;
 
+import com.matra.ai.AiProviderException;
+import com.matra.ai.AiProviderRouter;
 import com.matra.catalog.IngredientCatalog;
 import com.matra.catalog.IngredientCatalogRepository;
 import com.matra.catalog.IngredientNotFoundException;
 import com.matra.grocery.spi.V2QuickCommercePlaceholderRegistry;
+import com.matra.inventory.InventoryBatch;
+import com.matra.inventory.InventoryBatchRepository;
 import com.matra.meals.MealMacroVerifier;
 import com.matra.meals.ProfileRequiredException;
 import com.matra.profile.DietaryPreference;
 import com.matra.profile.UserProfile;
 import com.matra.profile.UserProfileRepository;
+import com.matra.ratelimit.RateLimitService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class GroceryService {
 
+    private static final BigDecimal DEFAULT_SUGGESTED_GRAMS = new BigDecimal("500.00");
+    private static final Pattern NON_VEG_KEYWORDS = Pattern.compile(
+            "\\b(chicken|mutton|lamb|goat|fish|salmon|tuna|prawn|shrimp|beef|pork|meat|bacon|ham|turkey|egg|eggs)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern DAIRY_KEYWORDS = Pattern.compile(
+            "\\b(paneer|milk|curd|yogurt|dahi|ghee|butter|cheese|whey|casein|cream)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+
     private final GroceryItemRepository groceryItemRepository;
     private final IngredientCatalogRepository ingredientCatalogRepository;
     private final UserProfileRepository userProfileRepository;
+    private final InventoryBatchRepository inventoryBatchRepository;
+    private final AiProviderRouter aiProviderRouter;
+    private final RateLimitService rateLimitService;
     private final V2QuickCommercePlaceholderRegistry quickCommerceRegistry;
 
     public GroceryService(
             GroceryItemRepository groceryItemRepository,
             IngredientCatalogRepository ingredientCatalogRepository,
             UserProfileRepository userProfileRepository,
+            InventoryBatchRepository inventoryBatchRepository,
+            AiProviderRouter aiProviderRouter,
+            RateLimitService rateLimitService,
             V2QuickCommercePlaceholderRegistry quickCommerceRegistry
     ) {
         this.groceryItemRepository = groceryItemRepository;
         this.ingredientCatalogRepository = ingredientCatalogRepository;
         this.userProfileRepository = userProfileRepository;
+        this.inventoryBatchRepository = inventoryBatchRepository;
+        this.aiProviderRouter = aiProviderRouter;
+        this.rateLimitService = rateLimitService;
         this.quickCommerceRegistry = quickCommerceRegistry;
     }
 
@@ -80,8 +108,174 @@ public class GroceryService {
                 manualBasic,
                 totalCount,
                 purchasedCount,
-                quickCommerceRegistry.supportedPlatforms()
+                quickCommerceRegistry.supportedPlatforms(),
+                rateLimitService.getRemainingGroceryGenerations(userId)
         );
+    }
+
+    @Transactional
+    public GroupedGroceryResponse generateAiGroceryList(UUID userId) {
+        UserProfile profile = userProfileRepository.findById(userId)
+                .orElseThrow(() -> new ProfileRequiredException("Complete your profile before generating an AI grocery list"));
+
+        rateLimitService.consumeGroceryGenerationQuota(userId);
+
+        DietaryPreference userDietary = profile.getDietaryPreference();
+        Set<DietaryPreference> allowedTags = MealMacroVerifier.allowedDietaryTags(userDietary);
+
+        List<InventoryBatch> activeBatches = inventoryBatchRepository.findActiveByUserIdOrderByFifo(userId);
+        List<GroceryItem> allUserItems = groceryItemRepository.findAllOrderedForUser(userId);
+
+        Set<UUID> existingUnpurchasedIngredientIds = new HashSet<>();
+        Set<String> existingUnpurchasedNamesLower = new HashSet<>();
+        List<String> unpurchasedNames = new ArrayList<>();
+        for (GroceryItem existing : allUserItems) {
+            if (!existing.isPurchased()) {
+                if (existing.getIngredientId() != null) {
+                    existingUnpurchasedIngredientIds.add(existing.getIngredientId());
+                }
+                if (StringUtils.hasText(existing.getItemName())) {
+                    existingUnpurchasedNamesLower.add(existing.getItemName().trim().toLowerCase(Locale.ROOT));
+                    unpurchasedNames.add(existing.getItemName().trim());
+                }
+            }
+        }
+
+        String systemPrompt = buildAiGrocerySystemPrompt(userDietary);
+        String userPrompt = buildAiGroceryUserPrompt(profile, activeBatches, unpurchasedNames);
+
+        AiGroceryGenerationResponse aiResponse = aiProviderRouter.callStructured(
+                systemPrompt,
+                userPrompt,
+                AiGroceryGenerationResponse.class
+        );
+
+        if (aiResponse == null || aiResponse.items() == null || aiResponse.items().isEmpty()) {
+            throw new AiProviderException("AI provider returned no grocery suggestions");
+        }
+
+        Map<String, IngredientCatalog> catalogByNameLower = new HashMap<>();
+        for (IngredientCatalog catalog : ingredientCatalogRepository.findAll()) {
+            catalogByNameLower.putIfAbsent(catalog.getCanonicalName().trim().toLowerCase(Locale.ROOT), catalog);
+        }
+
+        List<GroceryItem> toSave = new ArrayList<>();
+        for (AiGroceryGenerationResponse.AiGroceryItem suggested : aiResponse.items()) {
+            if (suggested == null || !StringUtils.hasText(suggested.itemName())) {
+                continue;
+            }
+            String trimmedName = suggested.itemName().trim();
+            String nameLower = trimmedName.toLowerCase(Locale.ROOT);
+
+            IngredientCatalog catalogMatch = catalogByNameLower.get(nameLower);
+            UUID ingredientId = null;
+            DietaryPreference itemDietary = userDietary;
+            String canonicalOrGivenName = trimmedName;
+
+            if (catalogMatch != null) {
+                if (!allowedTags.contains(catalogMatch.getDietaryTag())) {
+                    continue;
+                }
+                ingredientId = catalogMatch.getId();
+                itemDietary = catalogMatch.getDietaryTag();
+                canonicalOrGivenName = catalogMatch.getCanonicalName();
+            } else if (violatesDietaryPreference(trimmedName, userDietary)) {
+                continue;
+            }
+
+            String dedupNameLower = canonicalOrGivenName.toLowerCase(Locale.ROOT);
+            if ((ingredientId != null && existingUnpurchasedIngredientIds.contains(ingredientId))
+                    || existingUnpurchasedNamesLower.contains(dedupNameLower)) {
+                continue;
+            }
+
+            BigDecimal grams = (suggested.suggestedGrams() != null && suggested.suggestedGrams().compareTo(BigDecimal.ZERO) > 0)
+                    ? suggested.suggestedGrams()
+                    : DEFAULT_SUGGESTED_GRAMS;
+
+            GroceryItem created = new GroceryItem(
+                    userId,
+                    ingredientId,
+                    canonicalOrGivenName,
+                    grams,
+                    GrocerySource.MACRO_GAP_SUGGESTION,
+                    itemDietary,
+                    false
+            );
+            toSave.add(created);
+            if (ingredientId != null) {
+                existingUnpurchasedIngredientIds.add(ingredientId);
+            }
+            existingUnpurchasedNamesLower.add(dedupNameLower);
+        }
+
+        if (!toSave.isEmpty()) {
+            groceryItemRepository.saveAll(toSave);
+            groceryItemRepository.flush();
+        }
+
+        return listGroceryItems(userId);
+    }
+
+    private boolean violatesDietaryPreference(String itemName, DietaryPreference dietaryPreference) {
+        if (dietaryPreference == DietaryPreference.NON_VEG) {
+            return false;
+        }
+        if (NON_VEG_KEYWORDS.matcher(itemName).find()) {
+            return true;
+        }
+        return dietaryPreference == DietaryPreference.VEGAN && DAIRY_KEYWORDS.matcher(itemName).find();
+    }
+
+    private String buildAiGrocerySystemPrompt(DietaryPreference dietaryPreference) {
+        return """
+                You are Matra's clinical Indian nutrition & smart pantry assistant.
+                Generate a practical weekly grocery restock list (5 to 10 items) tailored to the user's daily calorie and protein targets.
+                STRICT DIETARY LOCK: The user's dietary preference is %s.
+                - If VEGAN: strictly plant-based only. NEVER suggest meat, poultry, fish, seafood, eggs, or any dairy (paneer, milk, curd, yogurt, ghee, butter, cheese, whey).
+                - If VEG: strictly vegetarian. NEVER suggest meat, poultry, fish, seafood, or eggs. Dairy and plant foods are allowed.
+                - If NON_VEG: meat, poultry, fish, eggs, dairy, and plant foods are all allowed.
+                Avoid suggesting items already well-stocked in the user's active inventory or already on their unpurchased grocery list.
+                """.formatted(dietaryPreference.name());
+    }
+
+    private String buildAiGroceryUserPrompt(
+            UserProfile profile,
+            List<InventoryBatch> activeBatches,
+            List<String> unpurchasedNames
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("User Profile:\n");
+        sb.append("- Dietary Preference: ").append(profile.getDietaryPreference()).append('\n');
+        sb.append("- Daily Calorie Target: ").append(profile.getDailyCalories()).append(" kcal\n");
+        sb.append("- Daily Protein Target: ").append(profile.getDailyProteinG()).append(" g\n");
+        sb.append("- Daily Carbs Target: ").append(profile.getDailyCarbsG()).append(" g\n");
+        sb.append("- Daily Fats Target: ").append(profile.getDailyFatsG()).append(" g\n\n");
+
+        sb.append("Current Active Inventory:\n");
+        if (activeBatches.isEmpty()) {
+            sb.append("- (Empty fridge/pantry)\n");
+        } else {
+            for (InventoryBatch batch : activeBatches) {
+                sb.append("- ")
+                        .append(batch.getIngredient().getCanonicalName())
+                        .append(": ")
+                        .append(batch.getRemainingGrams())
+                        .append("g (expires ")
+                        .append(batch.getExpectedExpiryDate())
+                        .append(")\n");
+            }
+        }
+
+        sb.append("\nAlready Unpurchased Grocery Items (do not duplicate):\n");
+        if (unpurchasedNames.isEmpty()) {
+            sb.append("- (None)\n");
+        } else {
+            for (String name : unpurchasedNames) {
+                sb.append("- ").append(name).append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     @Transactional

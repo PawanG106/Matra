@@ -14,7 +14,3 @@ spring:
 logging:
   level:
     com.matra: DEBUG
-
-matra:
-  ai:
-    provider: ${SPRING_AI_PROVIDER:ollama}

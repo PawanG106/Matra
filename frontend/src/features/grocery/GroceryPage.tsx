@@ -3,10 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   CheckCheck,
+  Clock,
   Loader2,
   RotateCcw,
   ShoppingCart,
+  Sparkles,
+  X,
 } from 'lucide-react';
+import { useToast } from '../../components/ToastContext';
 import { ApiError, apiClient, type GroupedGroceryResponse } from '../../lib/api-client';
 import { queryKeys } from '../../lib/query-keys';
 import { CategorizedGroceryList } from './CategorizedGroceryList';
@@ -57,13 +61,57 @@ function flattenGroceryItems(grouped: GroupedGroceryResponse) {
 
 export function GroceryPage() {
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [rateLimitBanner, setRateLimitBanner] = useState<string | null>(null);
+
+  const profileQuery = useQuery({
+    queryKey: queryKeys.profile.me,
+    queryFn: apiClient.profile.get,
+  });
 
   const groceryQuery = useQuery({
     queryKey: queryKeys.grocery.list,
     queryFn: apiClient.grocery.list,
+  });
+
+  const generateAiMutation = useMutation({
+    mutationFn: () => apiClient.grocery.generateAi(),
+    onMutate: () => {
+      setActionError(null);
+      setRateLimitBanner(null);
+    },
+    onSuccess: async (response) => {
+      queryClient.setQueryData(queryKeys.grocery.list, response);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.grocery.all });
+      showToast({
+        title: 'AI grocery list generated',
+        description:
+          response.remainingGenerations !== null && response.remainingGenerations !== undefined
+            ? `${response.remainingGenerations} daily ${response.remainingGenerations === 1 ? 'generation' : 'generations'} remaining today.`
+            : 'Updated with smart macro & inventory suggestions.',
+      });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 429) {
+        const message =
+          error.message || 'Daily AI grocery generation limit reached. Please try again tomorrow.';
+        setRateLimitBanner(message);
+        showToast({
+          title: 'Daily AI limit reached',
+          description: message,
+        });
+        return;
+      }
+
+      setActionError(
+        error instanceof ApiError
+          ? error.message
+          : 'Could not generate AI grocery list. Please try again.',
+      );
+    },
   });
 
   const toggleMutation = useMutation({
@@ -153,6 +201,9 @@ export function GroceryPage() {
       : 'Unable to load your smart grocery list.'
     : null;
 
+  const activeDietary = profileQuery.data?.dietaryPreference;
+  const remainingGenerations = groceryQuery.data?.remainingGenerations;
+
   return (
     <div className="space-y-4">
       <header className="rounded-xl border border-border-subtle bg-surface p-card shadow-card">
@@ -162,11 +213,21 @@ export function GroceryPage() {
               <ShoppingCart className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-semibold text-ink-primary">Smart Grocery List</h1>
+                {activeDietary && (
+                  <span className="rounded-pill border border-status-freshBorder bg-status-freshBg px-2.5 py-0.5 text-xs font-semibold text-status-freshText">
+                    {activeDietary}
+                  </span>
+                )}
                 {!groceryQuery.isLoading && !groceryQuery.isError && (
                   <span className="tabular-nums rounded-pill border border-border-subtle bg-surface-muted px-2.5 py-0.5 text-xs font-semibold text-ink-secondary">
                     {remainingCount} remaining · {totalCount} total
+                  </span>
+                )}
+                {remainingGenerations !== null && remainingGenerations !== undefined && (
+                  <span className="tabular-nums rounded-pill border border-border-subtle bg-surface-muted px-2.5 py-0.5 text-xs font-semibold text-ink-secondary">
+                    {remainingGenerations} AI {remainingGenerations === 1 ? 'run' : 'runs'} left today
                   </span>
                 )}
               </div>
@@ -177,28 +238,77 @@ export function GroceryPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => clearPurchasedMutation.mutate()}
-            disabled={purchasedCount === 0 || clearPurchasedMutation.isPending}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {clearPurchasedMutation.isPending ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Clearing...</span>
-              </>
-            ) : (
-              <>
-                <CheckCheck className="h-3.5 w-3.5" />
-                <span className="tabular-nums">
-                  Clear Purchased{purchasedCount > 0 ? ` (${purchasedCount})` : ''}
-                </span>
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => generateAiMutation.mutate()}
+              disabled={generateAiMutation.isPending}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-brand-primary px-4 py-2 text-xs font-semibold text-ink-onBrand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {generateAiMutation.isPending ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Generating AI List...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Generate AI Grocery List</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => clearPurchasedMutation.mutate()}
+              disabled={purchasedCount === 0 || clearPurchasedMutation.isPending}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {clearPurchasedMutation.isPending ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Clearing...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">
+                    Clear Purchased{purchasedCount > 0 ? ` (${purchasedCount})` : ''}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
+
+      {rateLimitBanner && (
+        <div
+          role="alert"
+          style={{
+            backgroundColor: 'var(--status-soon-bg)',
+            borderColor: 'var(--status-soon-accent)',
+            color: 'var(--status-soon-text)',
+          }}
+          className="flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs"
+        >
+          <div className="flex items-start gap-2.5">
+            <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <div className="font-semibold">Daily AI grocery generation limit reached</div>
+              <p className="mt-0.5 opacity-90">{rateLimitBanner}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRateLimitBanner(null)}
+            aria-label="Dismiss daily limit notice"
+            className="rounded-md p-1 opacity-80 transition-opacity hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       <KitchenBasicsCheckBanner activeItemNames={activeItemNames} />
 
