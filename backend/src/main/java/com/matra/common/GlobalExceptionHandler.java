@@ -5,6 +5,8 @@ import com.matra.auth.EmailAlreadyExistsException;
 import com.matra.auth.InvalidCredentialsException;
 import com.matra.catalog.IngredientNotFoundException;
 import com.matra.grocery.DietaryPreferenceViolationException;
+import com.matra.grocery.GroceryAccessDeniedException;
+import com.matra.grocery.GroceryItemNotFoundException;
 import com.matra.inventory.InvalidBatchStateException;
 import com.matra.inventory.InventoryAccessDeniedException;
 import com.matra.inventory.InventoryBatchNotFoundException;
@@ -128,6 +130,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DietaryPreferenceViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDietaryPreferenceViolation(DietaryPreferenceViolationException ex) {
         return buildErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+    }
+
+    @ExceptionHandler(GroceryItemNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleGroceryItemNotFound(GroceryItemNotFoundException ex) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(GroceryAccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleGroceryAccessDenied(GroceryAccessDeniedException ex) {
+        return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
     private ResponseEntity<Map<String, Object>> buildErrorResponse(HttpStatus status, String message) {

@@ -4,19 +4,11 @@ import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { ProtectedRoute, PublicOnlyRoute } from './features/auth/RouteGuards';
 import { DashboardPage } from './features/dashboard/DashboardPage';
+import { GroceryPage } from './features/grocery/GroceryPage';
 import { MealHistoryPage } from './features/history/MealHistoryPage';
 import { InventoryPage } from './features/inventory/InventoryPage';
 import { MealOptionsPage } from './features/meal-builder/MealOptionsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
-
-function SectionPlaceholder({ title, description }: { title: string; description: string }) {
-  return (
-    <section className="rounded-xl border border-border-subtle bg-surface p-card shadow-card">
-      <h1 className="text-xl font-semibold text-ink-primary">{title}</h1>
-      <p className="mt-1 text-sm text-ink-secondary">{description}</p>
-    </section>
-  );
-}
 
 export function App() {
   return (
@@ -32,15 +24,7 @@ export function App() {
           <Route path="/meals/options" element={<MealOptionsPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/history" element={<MealHistoryPage />} />
-          <Route
-            path="/grocery"
-            element={
-              <SectionPlaceholder
-                title="Smart Grocery List"
-                description="Restock items needed for your upcoming meals."
-              />
-            }
-          />
+          <Route path="/grocery" element={<GroceryPage />} />
           <Route path="/profile" element={<ProfilePage />} />
         </Route>
       </Route>

@@ -406,6 +406,14 @@ export interface AddGroceryItemRequest {
   dietaryTag?: DietaryPreference;
 }
 
+export interface GroupedGroceryResponse {
+  depleted: GroceryItemDto[];
+  discarded: GroceryItemDto[];
+  macroGapSuggestion: GroceryItemDto[];
+  manualBasic: GroceryItemDto[];
+  v2Platforms?: string[];
+}
+
 export const apiClient = {
   getHealth: () => apiRequest<HealthResponse>('/health'),
   auth: {
@@ -489,11 +497,28 @@ export const apiClient = {
       }),
   },
   grocery: {
-    list: () => apiRequest<GroceryItemDto[]>('/grocery'),
+    list: () => apiRequest<GroupedGroceryResponse>('/grocery'),
+    add: (item: AddGroceryItemRequest) =>
+      apiRequest<GroceryItemDto>('/grocery', {
+        method: 'POST',
+        body: item,
+      }),
     addBatch: (items: AddGroceryItemRequest[]) =>
       apiRequest<GroceryItemDto[]>('/grocery', {
         method: 'POST',
         body: { items },
+      }),
+    toggle: (id: string) =>
+      apiRequest<GroceryItemDto>(`/grocery/${id}/toggle`, {
+        method: 'PATCH',
+      }),
+    remove: (id: string) =>
+      apiRequest<void>(`/grocery/${id}`, {
+        method: 'DELETE',
+      }),
+    clearPurchased: () =>
+      apiRequest<void>('/grocery/purchased', {
+        method: 'DELETE',
       }),
   },
 };

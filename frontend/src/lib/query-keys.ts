@@ -19,6 +19,7 @@ export const queryKeys = {
     detail: (id: string) => ['ingredients', 'detail', id] as const,
   },
   grocery: {
+    all: ['grocery'] as const,
     list: ['grocery'] as const,
   },
   meals: {

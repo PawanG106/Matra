@@ -266,9 +266,11 @@ class MealVerificationAndShortfallIntegrationTest {
         mockMvc.perform(get("/api/v1/grocery")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].itemName").value("Tofu"))
-                .andExpect(jsonPath("$[0].source").value("MACRO_GAP_SUGGESTION"));
+                .andExpect(jsonPath("$.macroGapSuggestion", hasSize(1)))
+                .andExpect(jsonPath("$.macroGapSuggestion[0].itemName").value("Tofu"))
+                .andExpect(jsonPath("$.macroGapSuggestion[0].source").value("MACRO_GAP_SUGGESTION"))
+                .andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.purchasedCount").value(0));
 
         // VEGAN user attempting to add VEG (dairy) Paneer should be rejected with 422
         AddGroceryItemsRequest invalidDietaryReq = new AddGroceryItemsRequest(List.of(
