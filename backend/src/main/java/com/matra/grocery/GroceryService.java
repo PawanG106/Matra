@@ -22,14 +22,18 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
@@ -45,6 +49,8 @@ public class GroceryService {
             "\\b(paneer|milk|curd|yogurt|dahi|ghee|butter|cheese|whey|casein|cream)\\b",
             Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern PARENTHETICAL_PATTERN = Pattern.compile("\\(([^)]*)\\)");
+    private static final Pattern NON_ALNUM_PATTERN = Pattern.compile("[^a-z0-9]+");
 
     private final GroceryItemRepository groceryItemRepository;
     private final IngredientCatalogRepository ingredientCatalogRepository;
@@ -164,8 +170,18 @@ public class GroceryService {
             }
         }
 
+        List<IngredientCatalog> allCatalog = ingredientCatalogRepository.findAll();
+        Map<UUID, IngredientCatalog> catalogById = new HashMap<>();
+        List<IngredientCatalog> allowedCatalog = new ArrayList<>();
+        for (IngredientCatalog catalog : allCatalog) {
+            catalogById.put(catalog.getId(), catalog);
+            if (allowedTags.contains(catalog.getDietaryTag())) {
+                allowedCatalog.add(catalog);
+            }
+        }
+
         String systemPrompt = buildAiGrocerySystemPrompt(userDietary);
-        String userPrompt = buildAiGroceryUserPrompt(profile, activeBatches, unpurchasedNames);
+        String userPrompt = buildAiGroceryUserPrompt(profile, activeBatches, unpurchasedNames, allowedCatalog);
 
         AiGroceryGenerationResponse aiResponse = aiProviderRouter.callStructured(
                 systemPrompt,
@@ -177,33 +193,44 @@ public class GroceryService {
             throw new AiProviderException("AI provider returned no grocery suggestions");
         }
 
-        Map<String, IngredientCatalog> catalogByNameLower = new HashMap<>();
-        for (IngredientCatalog catalog : ingredientCatalogRepository.findAll()) {
-            catalogByNameLower.putIfAbsent(catalog.getCanonicalName().trim().toLowerCase(Locale.ROOT), catalog);
-        }
-
         List<GroceryItem> toSave = new ArrayList<>();
         for (AiGroceryGenerationResponse.AiGroceryItem suggested : aiResponse.items()) {
-            if (suggested == null || !StringUtils.hasText(suggested.itemName())) {
+            if (suggested == null || (!StringUtils.hasText(suggested.itemName()) && suggested.ingredientId() == null)) {
                 continue;
             }
-            String trimmedName = suggested.itemName().trim();
-            String nameLower = trimmedName.toLowerCase(Locale.ROOT);
+            String trimmedName = StringUtils.hasText(suggested.itemName()) ? suggested.itemName().trim() : "";
 
-            IngredientCatalog catalogMatch = catalogByNameLower.get(nameLower);
+            IngredientCatalog catalogMatch = null;
+            if (suggested.ingredientId() != null) {
+                IngredientCatalog byId = catalogById.get(suggested.ingredientId());
+                if (byId != null) {
+                    if (!allowedTags.contains(byId.getDietaryTag())) {
+                        continue;
+                    }
+                    catalogMatch = byId;
+                }
+            }
+
+            if (catalogMatch == null && StringUtils.hasText(trimmedName)) {
+                IngredientCatalog anyByExactName = resolveCatalogMatch(trimmedName, allCatalog);
+                if (anyByExactName != null && !allowedTags.contains(anyByExactName.getDietaryTag())) {
+                    continue;
+                }
+                catalogMatch = resolveCatalogMatch(trimmedName, allowedCatalog);
+            }
+
             UUID ingredientId = null;
             DietaryPreference itemDietary = userDietary;
             String canonicalOrGivenName = trimmedName;
 
             if (catalogMatch != null) {
-                if (!allowedTags.contains(catalogMatch.getDietaryTag())) {
-                    continue;
-                }
                 ingredientId = catalogMatch.getId();
                 itemDietary = catalogMatch.getDietaryTag();
                 canonicalOrGivenName = catalogMatch.getCanonicalName();
-            } else if (violatesDietaryPreference(trimmedName, userDietary)) {
-                continue;
+            } else {
+                if (!StringUtils.hasText(trimmedName) || violatesDietaryPreference(trimmedName, userDietary)) {
+                    continue;
+                }
             }
 
             String dedupNameLower = canonicalOrGivenName.toLowerCase(Locale.ROOT);
@@ -259,13 +286,15 @@ public class GroceryService {
                 - If VEG: strictly vegetarian. NEVER suggest meat, poultry, fish, seafood, or eggs. Dairy and plant foods are allowed.
                 - If NON_VEG: meat, poultry, fish, eggs, dairy, and plant foods are all allowed.
                 Avoid suggesting items already well-stocked in the user's active inventory or already on their unpurchased grocery list.
+                Prefer selecting ingredients from the provided Available Ingredient Catalog and return their exact ingredientId UUID and canonicalName. Set ingredientId to null only if a needed item is not in the catalog.
                 """.formatted(dietaryPreference.name());
     }
 
     private String buildAiGroceryUserPrompt(
             UserProfile profile,
             List<InventoryBatch> activeBatches,
-            List<String> unpurchasedNames
+            List<String> unpurchasedNames,
+            List<IngredientCatalog> allowedCatalog
     ) {
         StringBuilder sb = new StringBuilder();
         sb.append("User Profile:\n");
@@ -298,6 +327,19 @@ public class GroceryService {
                 sb.append("- ").append(name).append('\n');
             }
         }
+
+        sb.append("\nAvailable Ingredient Catalog (use exact ingredientId when applicable):\n");
+        if (allowedCatalog.isEmpty()) {
+            sb.append("- (Empty catalog)\n");
+        } else {
+            for (IngredientCatalog item : allowedCatalog) {
+                sb.append("- id=").append(item.getId())
+                        .append(" | name=").append(item.getCanonicalName())
+                        .append(" | zone=").append(item.getDefaultStorageLocation())
+                        .append(" | proteinPer100g=").append(item.getProteinPer100g())
+                        .append("g\n");
+            }
+        }
         return sb.toString();
     }
 
@@ -308,6 +350,10 @@ public class GroceryService {
 
         DietaryPreference userDietary = profile.getDietaryPreference();
         Set<DietaryPreference> allowedTags = MealMacroVerifier.allowedDietaryTags(userDietary);
+
+        List<IngredientCatalog> allowedCatalog = ingredientCatalogRepository.findAll().stream()
+                .filter(c -> allowedTags.contains(c.getDietaryTag()))
+                .toList();
 
         List<AddGroceryItemsRequest.GroceryItemInput> inputs = request.resolveItems();
         List<GroceryItem> orderedResults = new ArrayList<>(inputs.size());
@@ -360,6 +406,39 @@ public class GroceryService {
                 newItemsToSave.add(created);
                 orderedResults.add(created);
             } else {
+                IngredientCatalog matchedCatalog = resolveCatalogMatch(trimmedName, allowedCatalog);
+                if (matchedCatalog != null) {
+                    UUID matchedId = matchedCatalog.getId();
+                    itemDietary = matchedCatalog.getDietaryTag();
+
+                    GroceryItem existing = pendingByIngredientId.get(matchedId);
+                    if (existing == null) {
+                        Optional<GroceryItem> dbExisting = groceryItemRepository
+                                .findFirstByUserIdAndIngredientIdAndIsPurchasedFalse(userId, matchedId);
+                        if (dbExisting.isPresent()) {
+                            existing = dbExisting.get();
+                        }
+                    }
+                    if (existing != null) {
+                        orderedResults.add(existing);
+                        continue;
+                    }
+
+                    GroceryItem created = new GroceryItem(
+                            userId,
+                            matchedId,
+                            trimmedName,
+                            input.suggestedGrams(),
+                            source,
+                            itemDietary,
+                            false
+                    );
+                    pendingByIngredientId.put(matchedId, created);
+                    newItemsToSave.add(created);
+                    orderedResults.add(created);
+                    continue;
+                }
+
                 String nameKey = trimmedName.toLowerCase(Locale.ROOT);
                 GroceryItem existing = pendingByNameLower.get(nameKey);
                 if (existing == null) {
@@ -491,14 +570,131 @@ public class GroceryService {
                 .map(MealMacroVerifier::allowedDietaryTags)
                 .orElse(null);
 
-        if (allowedTags != null) {
-            return ingredientCatalogRepository
-                    .findFirstByCanonicalNameIgnoreCaseAndDietaryTagIn(trimmedName, allowedTags)
-                    .orElse(null);
+        List<IngredientCatalog> candidates = ingredientCatalogRepository.findAll().stream()
+                .filter(c -> allowedTags == null || allowedTags.contains(c.getDietaryTag()))
+                .toList();
+        return resolveCatalogMatch(trimmedName, candidates);
+    }
+
+    /**
+     * Resolves a free-text or AI-suggested ingredient name against {@code candidates} using:
+     * 1. Exact case-insensitive match on {@code canonicalName}
+     * 2. Normalized base-name match (stripping parenthetical qualifiers on both sides)
+     * 3. Parenthetical-group & bidirectional token-overlap match
+     */
+    static IngredientCatalog resolveCatalogMatch(String rawName, Collection<IngredientCatalog> candidates) {
+        if (!StringUtils.hasText(rawName) || candidates == null || candidates.isEmpty()) {
+            return null;
         }
-        return ingredientCatalogRepository
-                .findFirstByCanonicalNameIgnoreCase(trimmedName)
-                .orElse(null);
+        String trimmed = rawName.trim();
+
+        // 1. Exact case-insensitive match
+        for (IngredientCatalog candidate : candidates) {
+            if (candidate.getCanonicalName().trim().equalsIgnoreCase(trimmed)) {
+                return candidate;
+            }
+        }
+
+        // 2. Normalized base-name exact match
+        String queryBase = normalizeBaseName(trimmed);
+        if (!queryBase.isEmpty()) {
+            for (IngredientCatalog candidate : candidates) {
+                String catalogBase = normalizeBaseName(candidate.getCanonicalName());
+                if (catalogBase.equals(queryBase)) {
+                    return candidate;
+                }
+            }
+        }
+
+        // 3. Parenthetical qualifier & bidirectional token-subset match
+        List<String> queryParentheticals = extractParentheticals(trimmed);
+        for (String paren : queryParentheticals) {
+            String parenBase = normalizeBaseName(paren);
+            if (parenBase.isEmpty()) {
+                continue;
+            }
+            for (IngredientCatalog candidate : candidates) {
+                String catalogBase = normalizeBaseName(candidate.getCanonicalName());
+                if (catalogBase.equals(parenBase) || candidate.getCanonicalName().trim().equalsIgnoreCase(paren.trim())) {
+                    return candidate;
+                }
+            }
+        }
+
+        Set<String> queryTokens = tokenize(queryBase);
+        for (String paren : queryParentheticals) {
+            queryTokens.addAll(tokenize(paren));
+        }
+        if (queryTokens.isEmpty()) {
+            return null;
+        }
+
+        IngredientCatalog bestMatch = null;
+        int bestScore = 0;
+        for (IngredientCatalog candidate : candidates) {
+            Set<String> catalogBaseTokens = tokenize(normalizeBaseName(candidate.getCanonicalName()));
+            Set<String> catalogAllTokens = new LinkedHashSet<>(catalogBaseTokens);
+            for (String paren : extractParentheticals(candidate.getCanonicalName())) {
+                catalogAllTokens.addAll(tokenize(paren));
+            }
+            if (catalogBaseTokens.isEmpty()) {
+                continue;
+            }
+
+            boolean queryMatchesCatalogBase = !queryTokens.isEmpty() && catalogBaseTokens.containsAll(queryTokens);
+            boolean catalogBaseMatchesQuery = queryTokens.containsAll(catalogBaseTokens);
+            boolean queryMatchesCatalogAll = !queryTokens.isEmpty() && catalogAllTokens.containsAll(queryTokens);
+
+            if (queryMatchesCatalogBase || catalogBaseMatchesQuery || queryMatchesCatalogAll) {
+                int overlap = 0;
+                for (String t : queryTokens) {
+                    if (catalogAllTokens.contains(t)) {
+                        overlap++;
+                    }
+                }
+                if (overlap > bestScore) {
+                    bestScore = overlap;
+                    bestMatch = candidate;
+                }
+            }
+        }
+        return bestMatch;
+    }
+
+    private static String normalizeBaseName(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String withoutParens = PARENTHETICAL_PATTERN.matcher(value).replaceAll(" ");
+        return NON_ALNUM_PATTERN.matcher(withoutParens.toLowerCase(Locale.ROOT)).replaceAll(" ").trim();
+    }
+
+    private static List<String> extractParentheticals(String value) {
+        List<String> results = new ArrayList<>();
+        if (!StringUtils.hasText(value)) {
+            return results;
+        }
+        Matcher matcher = PARENTHETICAL_PATTERN.matcher(value);
+        while (matcher.find()) {
+            String group = matcher.group(1);
+            if (StringUtils.hasText(group)) {
+                results.add(group.trim());
+            }
+        }
+        return results;
+    }
+
+    private static Set<String> tokenize(String value) {
+        Set<String> tokens = new LinkedHashSet<>();
+        if (!StringUtils.hasText(value)) {
+            return tokens;
+        }
+        String normalized = NON_ALNUM_PATTERN.matcher(value.toLowerCase(Locale.ROOT)).replaceAll(" ").trim();
+        if (normalized.isEmpty()) {
+            return tokens;
+        }
+        tokens.addAll(Arrays.asList(normalized.split("\\s+")));
+        return tokens;
     }
 
     private Map<UUID, IngredientCatalog> loadIngredientsById(Set<UUID> ingredientIds) {

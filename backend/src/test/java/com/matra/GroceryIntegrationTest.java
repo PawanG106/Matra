@@ -433,4 +433,55 @@ class GroceryIntegrationTest {
 
         assertThat(inventoryBatchRepository.findActiveByUserIdOrderByFifo(session.userId())).isEmpty();
     }
+
+    @Test
+    void bidirectionalNormalizedResolverMatchesVariationsAndAutoStocksToCorrectZones() throws Exception {
+        AuthSession session = registerUser("grocery-resolver@matra.app", DietaryPreference.VEGAN);
+
+        IngredientCatalog spinach = findCatalogIngredient("Spinach (Palak)");
+        IngredientCatalog tofu = findCatalogIngredient("Tofu");
+        IngredientCatalog kabuliChana = findCatalogIngredient("Kabuli Chana (Dry)");
+        IngredientCatalog quinoa = findCatalogIngredient("Quinoa (Dry)");
+        IngredientCatalog masoorDal = findCatalogIngredient("Masoor Dal (Dry)");
+
+        AddGroceryItemsRequest request = new AddGroceryItemsRequest(List.of(
+                new AddGroceryItemsRequest.GroceryItemInput(null, "Spinach", new BigDecimal("200.00"), GrocerySource.MANUAL_BASIC),
+                new AddGroceryItemsRequest.GroceryItemInput(null, "Tofu (Firm)", new BigDecimal("300.00"), GrocerySource.MANUAL_BASIC),
+                new AddGroceryItemsRequest.GroceryItemInput(null, "Chickpeas (Kabuli Chana)", new BigDecimal("500.00"), GrocerySource.MANUAL_BASIC),
+                new AddGroceryItemsRequest.GroceryItemInput(null, "Quinoa", new BigDecimal("500.00"), GrocerySource.MANUAL_BASIC),
+                new AddGroceryItemsRequest.GroceryItemInput(null, "Lentils (Masoor Dal)", new BigDecimal("500.00"), GrocerySource.MANUAL_BASIC)
+        ));
+
+        MvcResult createResult = mockMvc.perform(post("/api/v1/grocery")
+                        .header("Authorization", "Bearer " + session.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$", hasSize(5)))
+                .andExpect(jsonPath("$[0].ingredientId").value(spinach.getId().toString()))
+                .andExpect(jsonPath("$[0].defaultStorageLocation").value("FRIDGE"))
+                .andExpect(jsonPath("$[1].ingredientId").value(tofu.getId().toString()))
+                .andExpect(jsonPath("$[1].defaultStorageLocation").value("FRIDGE"))
+                .andExpect(jsonPath("$[2].ingredientId").value(kabuliChana.getId().toString()))
+                .andExpect(jsonPath("$[2].defaultStorageLocation").value("PANTRY"))
+                .andExpect(jsonPath("$[3].ingredientId").value(quinoa.getId().toString()))
+                .andExpect(jsonPath("$[3].defaultStorageLocation").value("PANTRY"))
+                .andExpect(jsonPath("$[4].ingredientId").value(masoorDal.getId().toString()))
+                .andExpect(jsonPath("$[4].defaultStorageLocation").value("PANTRY"))
+                .andReturn();
+
+        JsonNode created = objectMapper.readTree(createResult.getResponse().getContentAsString());
+        String[] expectedZones = {"FRIDGE", "FRIDGE", "PANTRY", "PANTRY", "PANTRY"};
+        for (int i = 0; i < created.size(); i++) {
+            UUID itemId = UUID.fromString(created.get(i).get("id").asText());
+            mockMvc.perform(patch("/api/v1/grocery/{id}/toggle", itemId)
+                            .header("Authorization", "Bearer " + session.token()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isPurchased").value(true))
+                    .andExpect(jsonPath("$.stockedToInventory").value(true))
+                    .andExpect(jsonPath("$.stockedLocation").value(expectedZones[i]));
+        }
+
+        assertThat(inventoryBatchRepository.findActiveByUserIdOrderByFifo(session.userId())).hasSize(5);
+    }
 }

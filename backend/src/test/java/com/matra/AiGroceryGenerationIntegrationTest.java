@@ -165,7 +165,7 @@ class AiGroceryGenerationIntegrationTest {
 
         assertThat(groceryItemRepository.findAllOrderedForUser(session.userId()))
                 .extracting(item -> item.getItemName())
-                .containsExactlyInAnyOrder("Soya Chunks (Dry)", "Moong Dal", "Nutritional Yeast");
+                .containsExactlyInAnyOrder("Soya Chunks (Dry)", "Moong Dal (Dry)", "Nutritional Yeast");
 
         // Verify dev profile imposes no rate limit (calling 4th time still succeeds)
         for (int i = 0; i < 4; i++) {
