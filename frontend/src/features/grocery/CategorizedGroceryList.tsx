@@ -1,8 +1,11 @@
 import {
   AlertTriangle,
+  Archive,
   Check,
   Loader2,
   PackageMinus,
+  Refrigerator,
+  Snowflake,
   Sparkles,
   Trash2,
   Utensils,
@@ -12,6 +15,7 @@ import type {
   GroceryItemDto,
   GrocerySource,
   GroupedGroceryResponse,
+  StorageLocation,
 } from '../../lib/api-client';
 
 interface CategoryConfig {
@@ -89,6 +93,27 @@ function formatDietaryTag(tag: DietaryPreference): string {
   }
 }
 
+const STORAGE_ZONE_META: Record<
+  StorageLocation,
+  { label: string; icon: typeof Refrigerator; pillClass: string }
+> = {
+  FRIDGE: {
+    label: 'Fridge',
+    icon: Refrigerator,
+    pillClass: 'border-brand-border/40 bg-brand-tint text-brand-primary',
+  },
+  FREEZER: {
+    label: 'Freezer',
+    icon: Snowflake,
+    pillClass: 'border-border-strong bg-surface-muted text-ink-secondary',
+  },
+  PANTRY: {
+    label: 'Pantry',
+    icon: Archive,
+    pillClass: 'border-status-soonAccent/40 bg-status-soonBg text-status-soonText',
+  },
+};
+
 export interface CategorizedGroceryListProps {
   grouped: GroupedGroceryResponse;
   togglingId: string | null;
@@ -151,6 +176,9 @@ export function CategorizedGroceryList({
                   const isToggling = togglingId === item.id;
                   const isRemoving = removingId === item.id;
                   const isBusy = isToggling || isRemoving;
+                  const storageZone = item.stockedLocation ?? item.defaultStorageLocation ?? null;
+                  const zoneMeta = storageZone ? STORAGE_ZONE_META[storageZone] : null;
+                  const ZoneIcon = zoneMeta?.icon;
 
                   return (
                     <li
@@ -208,6 +236,19 @@ export function CategorizedGroceryList({
                             }`}
                           >
                             {formatGrams(item.suggestedGrams)}
+                          </span>
+                        )}
+
+                        {zoneMeta && ZoneIcon && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-pill border px-2 py-0.5 text-[11px] font-medium ${
+                              item.isPurchased
+                                ? 'border-border-subtle bg-surface-chip text-ink-muted'
+                                : zoneMeta.pillClass
+                            }`}
+                          >
+                            <ZoneIcon className="h-3 w-3 shrink-0" />
+                            <span>{zoneMeta.label}</span>
                           </span>
                         )}
 

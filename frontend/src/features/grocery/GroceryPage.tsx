@@ -11,7 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { useToast } from '../../components/ToastContext';
-import { ApiError, apiClient, type GroupedGroceryResponse } from '../../lib/api-client';
+import {
+  ApiError,
+  apiClient,
+  type GroceryItemDto,
+  type GroupedGroceryResponse,
+  type StorageLocation,
+} from '../../lib/api-client';
 import { queryKeys } from '../../lib/query-keys';
 import { CategorizedGroceryList } from './CategorizedGroceryList';
 import { KitchenBasicsCheckBanner } from './KitchenBasicsCheckBanner';
@@ -57,6 +63,63 @@ function flattenGroceryItems(grouped: GroupedGroceryResponse) {
     ...(grouped.macroGapSuggestion ?? []),
     ...(grouped.manualBasic ?? []),
   ];
+}
+
+const STORAGE_LOCATION_LABELS: Record<StorageLocation, string> = {
+  FRIDGE: 'Fridge',
+  FREEZER: 'Freezer',
+  PANTRY: 'Pantry',
+};
+
+function formatStockedGrams(grams: number | null | undefined): string | null {
+  if (grams === null || grams === undefined || grams <= 0) {
+    return null;
+  }
+  return Number.isInteger(grams) ? `${grams}g` : `${Number(grams.toFixed(1))}g`;
+}
+
+function computeDaysUntilExpiry(expectedExpiryDate: string | null | undefined): number | null {
+  if (!expectedExpiryDate) {
+    return null;
+  }
+  const expiryMs = new Date(expectedExpiryDate).getTime();
+  if (Number.isNaN(expiryMs)) {
+    return null;
+  }
+  const diffDays = Math.ceil((expiryMs - Date.now()) / (1000 * 60 * 60 * 24));
+  return Math.max(0, diffDays);
+}
+
+function buildToggleToast(item: GroceryItemDto): { title: string; description: string } {
+  if (!item.isPurchased) {
+    return {
+      title: 'Item unchecked',
+      description: `Unchecked ${item.itemName}`,
+    };
+  }
+
+  if (item.stockedToInventory === true) {
+    const gramsLabel = formatStockedGrams(item.stockedGrams ?? item.suggestedGrams);
+    const location = item.stockedLocation ?? item.defaultStorageLocation;
+    const locationLabel = location ? STORAGE_LOCATION_LABELS[location] : 'Inventory';
+    const daysUntilExpiry = computeDaysUntilExpiry(item.expectedExpiryDate);
+
+    const amountPrefix = gramsLabel ? `${gramsLabel} ` : '';
+    const expirySuffix = daysUntilExpiry !== null ? ` (expires in ${daysUntilExpiry}d)` : '';
+
+    return {
+      title: 'Restocked to inventory',
+      description: `Added ${amountPrefix}${item.itemName} to ${locationLabel}${expirySuffix}`,
+    };
+  }
+
+  return {
+    title: 'Marked as purchased',
+    description:
+      item.stockedToInventory === false
+        ? `Marked ${item.itemName} as purchased (untracked basic)`
+        : `Marked ${item.itemName} as purchased`,
+  };
 }
 
 export function GroceryPage() {
@@ -120,8 +183,13 @@ export function GroceryPage() {
       setActionError(null);
       setTogglingId(id);
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.grocery.list });
+    onSuccess: async (updatedItem) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.grocery.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
+      ]);
+      showToast(buildToggleToast(updatedItem));
     },
     onError: (error) => {
       setActionError(

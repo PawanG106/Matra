@@ -47,6 +47,9 @@ public class GroceryItem {
     @Column(name = "is_purchased", nullable = false)
     private boolean isPurchased;
 
+    @Column(name = "stocked_batch_id")
+    private UUID stockedBatchId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -90,6 +93,10 @@ public class GroceryItem {
         return ingredientId;
     }
 
+    public void setIngredientId(UUID ingredientId) {
+        this.ingredientId = ingredientId;
+    }
+
     public String getItemName() {
         return itemName;
     }
@@ -112,6 +119,14 @@ public class GroceryItem {
 
     public void setPurchased(boolean purchased) {
         isPurchased = purchased;
+    }
+
+    public UUID getStockedBatchId() {
+        return stockedBatchId;
+    }
+
+    public void setStockedBatchId(UUID stockedBatchId) {
+        this.stockedBatchId = stockedBatchId;
     }
 
     public Instant getCreatedAt() {

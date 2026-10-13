@@ -7,9 +7,17 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface IngredientCatalogRepository extends JpaRepository<IngredientCatalog, UUID> {
+
+    Optional<IngredientCatalog> findFirstByCanonicalNameIgnoreCaseAndDietaryTagIn(
+            String canonicalName,
+            Collection<DietaryPreference> dietaryTags
+    );
+
+    Optional<IngredientCatalog> findFirstByCanonicalNameIgnoreCase(String canonicalName);
 
     List<IngredientCatalog> findByCanonicalNameInAndDietaryTagIn(
             Collection<String> canonicalNames,

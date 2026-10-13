@@ -403,6 +403,11 @@ export interface GroceryItemDto {
   dietaryTag: DietaryPreference;
   isPurchased: boolean;
   createdAt: string;
+  stockedToInventory?: boolean;
+  stockedLocation?: StorageLocation | null;
+  stockedGrams?: number | null;
+  expectedExpiryDate?: string | null;
+  defaultStorageLocation?: StorageLocation | null;
 }
 
 export interface AddGroceryItemRequest {

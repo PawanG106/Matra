@@ -11,6 +11,9 @@ import com.matra.grocery.GroceryItemRepository;
 import com.matra.grocery.GrocerySource;
 import com.matra.grocery.spi.QuickCommercePlatform;
 import com.matra.grocery.spi.V2QuickCommercePlaceholderRegistry;
+import com.matra.inventory.BatchStatus;
+import com.matra.inventory.InventoryBatch;
+import com.matra.inventory.InventoryBatchRepository;
 import com.matra.profile.ActivityLevel;
 import com.matra.profile.DietaryPreference;
 import com.matra.profile.Gender;
@@ -25,6 +28,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -56,6 +60,9 @@ class GroceryIntegrationTest {
 
     @Autowired
     private GroceryItemRepository groceryItemRepository;
+
+    @Autowired
+    private InventoryBatchRepository inventoryBatchRepository;
 
     @Autowired
     private V2QuickCommercePlaceholderRegistry quickCommerceRegistry;
@@ -318,5 +325,112 @@ class GroceryIntegrationTest {
         mockMvc.perform(delete("/api/v1/grocery/{id}", missingId)
                         .header("Authorization", "Bearer " + owner.token()))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void togglePurchasedAutoRestocksCatalogItemsIntoInventoryBatches() throws Exception {
+        AuthSession session = registerUser("grocery-restock@matra.app", DietaryPreference.VEG);
+        IngredientCatalog paneer = findCatalogIngredient("Paneer");
+        IngredientCatalog dryRajma = findCatalogIngredient("Dry Rajma");
+
+        GroceryItem paneerItem = groceryItemRepository.save(new GroceryItem(
+                session.userId(), paneer.getId(), paneer.getCanonicalName(),
+                new BigDecimal("200.00"), GrocerySource.DEPLETED, DietaryPreference.VEG, false
+        ));
+        // Unlinked item whose name matches Dry Rajma case-insensitively with null suggestedGrams (defaults to 250g)
+        GroceryItem rajmaItem = groceryItemRepository.save(new GroceryItem(
+                session.userId(), null, "dry rajma",
+                null, GrocerySource.MANUAL_BASIC, DietaryPreference.VEG, false
+        ));
+        groceryItemRepository.flush();
+
+        LocalDate today = LocalDate.now();
+        LocalDate expectedPaneerExpiry = today.plusDays(paneer.getDefaultShelfLifeDays());
+        LocalDate expectedRajmaExpiry = today.plusDays(dryRajma.getDefaultShelfLifeDays());
+
+        // Check Paneer -> FRIDGE batch with 200g
+        mockMvc.perform(patch("/api/v1/grocery/{id}/toggle", paneerItem.getId())
+                        .header("Authorization", "Bearer " + session.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isPurchased").value(true))
+                .andExpect(jsonPath("$.stockedToInventory").value(true))
+                .andExpect(jsonPath("$.stockedLocation").value("FRIDGE"))
+                .andExpect(jsonPath("$.stockedGrams").value(200))
+                .andExpect(jsonPath("$.expectedExpiryDate").value(expectedPaneerExpiry.toString()))
+                .andExpect(jsonPath("$.defaultStorageLocation").value("FRIDGE"));
+
+        // Check Dry Rajma -> PANTRY batch with default 250g and resolved ingredientId
+        mockMvc.perform(patch("/api/v1/grocery/{id}/toggle", rajmaItem.getId())
+                        .header("Authorization", "Bearer " + session.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isPurchased").value(true))
+                .andExpect(jsonPath("$.ingredientId").value(dryRajma.getId().toString()))
+                .andExpect(jsonPath("$.stockedToInventory").value(true))
+                .andExpect(jsonPath("$.stockedLocation").value("PANTRY"))
+                .andExpect(jsonPath("$.stockedGrams").value(250))
+                .andExpect(jsonPath("$.expectedExpiryDate").value(expectedRajmaExpiry.toString()))
+                .andExpect(jsonPath("$.defaultStorageLocation").value("PANTRY"));
+
+        List<InventoryBatch> activeBatches = inventoryBatchRepository.findActiveByUserIdOrderByFifo(session.userId());
+        assertThat(activeBatches).hasSize(2);
+        assertThat(activeBatches).allSatisfy(batch -> assertThat(batch.getStatus()).isEqualTo(BatchStatus.ACTIVE));
+    }
+
+    @Test
+    void uncheckingPurchasedItemDeletesUntouchedAutoCreatedBatch() throws Exception {
+        AuthSession session = registerUser("grocery-undo-restock@matra.app", DietaryPreference.VEG);
+        IngredientCatalog paneer = findCatalogIngredient("Paneer");
+
+        GroceryItem paneerItem = groceryItemRepository.save(new GroceryItem(
+                session.userId(), paneer.getId(), paneer.getCanonicalName(),
+                new BigDecimal("300.00"), GrocerySource.DEPLETED, DietaryPreference.VEG, false
+        ));
+        groceryItemRepository.flush();
+
+        // Check -> creates ACTIVE batch
+        mockMvc.perform(patch("/api/v1/grocery/{id}/toggle", paneerItem.getId())
+                        .header("Authorization", "Bearer " + session.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stockedToInventory").value(true));
+
+        assertThat(inventoryBatchRepository.findActiveByUserIdOrderByFifo(session.userId())).hasSize(1);
+
+        // Uncheck -> deletes untouched ACTIVE batch cleanly
+        mockMvc.perform(patch("/api/v1/grocery/{id}/toggle", paneerItem.getId())
+                        .header("Authorization", "Bearer " + session.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isPurchased").value(false))
+                .andExpect(jsonPath("$.stockedToInventory").value(false))
+                .andExpect(jsonPath("$.stockedLocation").isEmpty())
+                .andExpect(jsonPath("$.stockedGrams").isEmpty())
+                .andExpect(jsonPath("$.expectedExpiryDate").isEmpty())
+                .andExpect(jsonPath("$.defaultStorageLocation").value("FRIDGE"));
+
+        assertThat(inventoryBatchRepository.findActiveByUserIdOrderByFifo(session.userId())).isEmpty();
+        GroceryItem reloaded = groceryItemRepository.findById(paneerItem.getId()).orElseThrow();
+        assertThat(reloaded.getStockedBatchId()).isNull();
+    }
+
+    @Test
+    void checkingUntrackedBasicMarksPurchasedWithoutCreatingInventoryBatch() throws Exception {
+        AuthSession session = registerUser("grocery-salt@matra.app", DietaryPreference.VEG);
+
+        GroceryItem saltItem = groceryItemRepository.save(new GroceryItem(
+                session.userId(), null, "Salt",
+                null, GrocerySource.MANUAL_BASIC, DietaryPreference.VEG, false
+        ));
+        groceryItemRepository.flush();
+
+        mockMvc.perform(patch("/api/v1/grocery/{id}/toggle", saltItem.getId())
+                        .header("Authorization", "Bearer " + session.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isPurchased").value(true))
+                .andExpect(jsonPath("$.stockedToInventory").value(false))
+                .andExpect(jsonPath("$.stockedLocation").isEmpty())
+                .andExpect(jsonPath("$.stockedGrams").isEmpty())
+                .andExpect(jsonPath("$.expectedExpiryDate").isEmpty())
+                .andExpect(jsonPath("$.defaultStorageLocation").isEmpty());
+
+        assertThat(inventoryBatchRepository.findActiveByUserIdOrderByFifo(session.userId())).isEmpty();
     }
 }

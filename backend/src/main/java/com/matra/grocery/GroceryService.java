@@ -6,6 +6,7 @@ import com.matra.catalog.IngredientCatalog;
 import com.matra.catalog.IngredientCatalogRepository;
 import com.matra.catalog.IngredientNotFoundException;
 import com.matra.grocery.spi.V2QuickCommercePlaceholderRegistry;
+import com.matra.inventory.BatchStatus;
 import com.matra.inventory.InventoryBatch;
 import com.matra.inventory.InventoryBatchRepository;
 import com.matra.meals.MealMacroVerifier;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,6 +36,7 @@ import java.util.regex.Pattern;
 public class GroceryService {
 
     private static final BigDecimal DEFAULT_SUGGESTED_GRAMS = new BigDecimal("500.00");
+    private static final BigDecimal DEFAULT_RESTOCK_GRAMS = new BigDecimal("250.00");
     private static final Pattern NON_VEG_KEYWORDS = Pattern.compile(
             "\\b(chicken|mutton|lamb|goat|fish|salmon|tuna|prawn|shrimp|beef|pork|meat|bacon|ham|turkey|egg|eggs)\\b",
             Pattern.CASE_INSENSITIVE
@@ -76,6 +79,25 @@ public class GroceryService {
                 .map(MealMacroVerifier::allowedDietaryTags)
                 .orElse(null);
 
+        List<GroceryItem> visibleItems = new ArrayList<>();
+        Set<UUID> ingredientIds = new HashSet<>();
+        Set<UUID> stockedBatchIds = new HashSet<>();
+        for (GroceryItem item : groceryItemRepository.findAllOrderedForUser(userId)) {
+            if (allowedTags != null && !allowedTags.contains(item.getDietaryTag())) {
+                continue;
+            }
+            visibleItems.add(item);
+            if (item.getIngredientId() != null) {
+                ingredientIds.add(item.getIngredientId());
+            }
+            if (item.getStockedBatchId() != null) {
+                stockedBatchIds.add(item.getStockedBatchId());
+            }
+        }
+
+        Map<UUID, IngredientCatalog> ingredientsById = loadIngredientsById(ingredientIds);
+        Map<UUID, InventoryBatch> batchesById = loadBatchesById(stockedBatchIds);
+
         List<GroceryItemDto> depleted = new ArrayList<>();
         List<GroceryItemDto> discarded = new ArrayList<>();
         List<GroceryItemDto> macroGapSuggestion = new ArrayList<>();
@@ -84,11 +106,12 @@ public class GroceryService {
         int totalCount = 0;
         int purchasedCount = 0;
 
-        for (GroceryItem item : groceryItemRepository.findAllOrderedForUser(userId)) {
-            if (allowedTags != null && !allowedTags.contains(item.getDietaryTag())) {
-                continue;
-            }
-            GroceryItemDto dto = GroceryItemDto.from(item);
+        for (GroceryItem item : visibleItems) {
+            GroceryItemDto dto = GroceryItemDto.from(
+                    item,
+                    item.getStockedBatchId() != null ? batchesById.get(item.getStockedBatchId()) : null,
+                    item.getIngredientId() != null ? ingredientsById.get(item.getIngredientId()) : null
+            );
             totalCount++;
             if (dto.isPurchased()) {
                 purchasedCount++;
@@ -374,16 +397,130 @@ public class GroceryService {
             groceryItemRepository.flush();
         }
 
+        Set<UUID> ingredientIds = new HashSet<>();
+        for (GroceryItem item : orderedResults) {
+            if (item.getIngredientId() != null) {
+                ingredientIds.add(item.getIngredientId());
+            }
+        }
+        Map<UUID, IngredientCatalog> ingredientsById = loadIngredientsById(ingredientIds);
+
         return orderedResults.stream()
-                .map(GroceryItemDto::from)
+                .map(item -> GroceryItemDto.from(
+                        item,
+                        null,
+                        item.getIngredientId() != null ? ingredientsById.get(item.getIngredientId()) : null
+                ))
                 .toList();
     }
 
+    /**
+     * Toggles a grocery item's purchased state and automatically restocks or reverts
+     * a corresponding {@link InventoryBatch} when the item resolves to {@code ingredient_catalog}.
+     */
     @Transactional
     public GroceryItemDto togglePurchased(UUID userId, UUID itemId) {
         GroceryItem item = findOwnedItem(userId, itemId);
-        item.setPurchased(!item.isPurchased());
-        return GroceryItemDto.from(groceryItemRepository.save(item));
+        boolean nextPurchased = !item.isPurchased();
+        item.setPurchased(nextPurchased);
+
+        if (nextPurchased) {
+            IngredientCatalog catalog = resolveCatalogForGroceryItem(userId, item);
+            InventoryBatch createdBatch = null;
+            if (catalog != null) {
+                if (item.getIngredientId() == null) {
+                    item.setIngredientId(catalog.getId());
+                }
+                BigDecimal grams = (item.getSuggestedGrams() != null
+                        && item.getSuggestedGrams().compareTo(BigDecimal.ZERO) > 0)
+                        ? item.getSuggestedGrams()
+                        : DEFAULT_RESTOCK_GRAMS;
+                LocalDate today = LocalDate.now();
+                LocalDate expectedExpiry = today.plusDays(catalog.getDefaultShelfLifeDays());
+
+                InventoryBatch batch = new InventoryBatch(
+                        userId,
+                        catalog,
+                        catalog.getDefaultStorageLocation(),
+                        grams,
+                        grams,
+                        today,
+                        expectedExpiry,
+                        BatchStatus.ACTIVE
+                );
+                createdBatch = inventoryBatchRepository.saveAndFlush(batch);
+                item.setStockedBatchId(createdBatch.getId());
+            } else {
+                item.setStockedBatchId(null);
+            }
+
+            GroceryItem saved = groceryItemRepository.saveAndFlush(item);
+            return GroceryItemDto.from(saved, createdBatch, catalog);
+        }
+
+        UUID stockedBatchId = item.getStockedBatchId();
+        item.setStockedBatchId(null);
+        GroceryItem saved = groceryItemRepository.saveAndFlush(item);
+
+        if (stockedBatchId != null) {
+            inventoryBatchRepository.findById(stockedBatchId).ifPresent(batch -> {
+                if (batch.getStatus() == BatchStatus.ACTIVE
+                        && batch.getRemainingGrams().compareTo(batch.getInitialGrams()) == 0) {
+                    inventoryBatchRepository.delete(batch);
+                    inventoryBatchRepository.flush();
+                }
+            });
+        }
+
+        IngredientCatalog catalog = saved.getIngredientId() != null
+                ? ingredientCatalogRepository.findById(saved.getIngredientId()).orElse(null)
+                : null;
+        return GroceryItemDto.from(saved, null, catalog);
+    }
+
+    private IngredientCatalog resolveCatalogForGroceryItem(UUID userId, GroceryItem item) {
+        if (item.getIngredientId() != null) {
+            return ingredientCatalogRepository.findById(item.getIngredientId()).orElse(null);
+        }
+        if (!StringUtils.hasText(item.getItemName())) {
+            return null;
+        }
+        String trimmedName = item.getItemName().trim();
+        Set<DietaryPreference> allowedTags = userProfileRepository.findById(userId)
+                .map(UserProfile::getDietaryPreference)
+                .map(MealMacroVerifier::allowedDietaryTags)
+                .orElse(null);
+
+        if (allowedTags != null) {
+            return ingredientCatalogRepository
+                    .findFirstByCanonicalNameIgnoreCaseAndDietaryTagIn(trimmedName, allowedTags)
+                    .orElse(null);
+        }
+        return ingredientCatalogRepository
+                .findFirstByCanonicalNameIgnoreCase(trimmedName)
+                .orElse(null);
+    }
+
+    private Map<UUID, IngredientCatalog> loadIngredientsById(Set<UUID> ingredientIds) {
+        Map<UUID, IngredientCatalog> map = new HashMap<>();
+        if (ingredientIds.isEmpty()) {
+            return map;
+        }
+        for (IngredientCatalog catalog : ingredientCatalogRepository.findAllById(ingredientIds)) {
+            map.put(catalog.getId(), catalog);
+        }
+        return map;
+    }
+
+    private Map<UUID, InventoryBatch> loadBatchesById(Set<UUID> batchIds) {
+        Map<UUID, InventoryBatch> map = new HashMap<>();
+        if (batchIds.isEmpty()) {
+            return map;
+        }
+        for (InventoryBatch batch : inventoryBatchRepository.findAllById(batchIds)) {
+            map.put(batch.getId(), batch);
+        }
+        return map;
     }
 
     @Transactional
