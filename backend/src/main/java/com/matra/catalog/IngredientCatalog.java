@@ -66,6 +66,32 @@ public class IngredientCatalog {
     protected IngredientCatalog() {
     }
 
+    public IngredientCatalog(
+            String canonicalName,
+            DietaryPreference dietaryTag,
+            StorageLocation defaultStorageLocation,
+            StorageState storageState,
+            Integer defaultShelfLifeDays,
+            boolean highProteinPerishable,
+            BigDecimal dryToCookedFactor,
+            BigDecimal caloriesPer100g,
+            BigDecimal proteinPer100g,
+            BigDecimal carbsPer100g,
+            BigDecimal fatsPer100g
+    ) {
+        this.canonicalName = canonicalName;
+        this.dietaryTag = dietaryTag;
+        this.defaultStorageLocation = defaultStorageLocation;
+        this.storageState = storageState;
+        this.defaultShelfLifeDays = defaultShelfLifeDays;
+        this.highProteinPerishable = highProteinPerishable;
+        this.dryToCookedFactor = dryToCookedFactor;
+        this.caloriesPer100g = caloriesPer100g;
+        this.proteinPer100g = proteinPer100g;
+        this.carbsPer100g = carbsPer100g;
+        this.fatsPer100g = fatsPer100g;
+    }
+
     public UUID getId() {
         return id;
     }

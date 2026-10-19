@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.matra.profile.DietaryPreference;
 import com.matra.profile.UserProfile;
 import com.matra.profile.UserProfileRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -18,12 +20,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class IngredientSearchService {
 
-    private static final String CACHE_KEY_PREFIX = "matra:catalog:search:";
+    private static final Logger log = LoggerFactory.getLogger(IngredientSearchService.class);
+    public static final String CACHE_KEY_PREFIX = "matra:catalog:search:";
     private static final Duration CACHE_TTL = Duration.ofMinutes(60);
     private static final int DEFAULT_LIST_LIMIT = 50;
     private static final int SEARCH_LIMIT = 25;
@@ -89,6 +93,17 @@ public class IngredientSearchService {
         return ingredientCatalogRepository.findById(id)
                 .map(IngredientCatalogItem::from)
                 .orElseThrow(() -> new IngredientNotFoundException(id));
+    }
+
+    public void evictSearchCache() {
+        try {
+            Set<String> keys = stringRedisTemplate.keys(CACHE_KEY_PREFIX + "*");
+            if (keys != null && !keys.isEmpty()) {
+                stringRedisTemplate.delete(keys);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Failed to evict ingredient search cache: {}", ex.getMessage());
+        }
     }
 
     private DietaryPreference resolveDietaryPreference(UUID userId, DietaryPreference dietaryOverride) {

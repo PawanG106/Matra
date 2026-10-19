@@ -2,6 +2,7 @@ package com.matra.grocery;
 
 import com.matra.ai.AiProviderException;
 import com.matra.ai.AiProviderRouter;
+import com.matra.catalog.CatalogEnrichmentService;
 import com.matra.catalog.IngredientCatalog;
 import com.matra.catalog.IngredientCatalogRepository;
 import com.matra.catalog.IngredientNotFoundException;
@@ -15,6 +16,8 @@ import com.matra.profile.DietaryPreference;
 import com.matra.profile.UserProfile;
 import com.matra.profile.UserProfileRepository;
 import com.matra.ratelimit.RateLimitService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -35,10 +38,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 public class GroceryService {
 
+    private static final Logger log = LoggerFactory.getLogger(GroceryService.class);
     private static final BigDecimal DEFAULT_SUGGESTED_GRAMS = new BigDecimal("500.00");
     private static final BigDecimal DEFAULT_RESTOCK_GRAMS = new BigDecimal("250.00");
     private static final Pattern NON_VEG_KEYWORDS = Pattern.compile(
@@ -49,11 +54,16 @@ public class GroceryService {
             "\\b(paneer|milk|curd|yogurt|dahi|ghee|butter|cheese|whey|casein|cream)\\b",
             Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern UNTRACKED_KITCHEN_BASIC_KEYWORDS = Pattern.compile(
+            "\\b(salt|pepper|cumin|turmeric|haldi|jeera|dhania|coriander|chili|chilli|mirch|masala|oregano|basil|thyme|rosemary|cinnamon|cardamom|clove|mustard seeds|hing|asafoetida|oil|ghee|butter|vinegar|soy sauce)\\b",
+            Pattern.CASE_INSENSITIVE
+    );
     private static final Pattern PARENTHETICAL_PATTERN = Pattern.compile("\\(([^)]*)\\)");
     private static final Pattern NON_ALNUM_PATTERN = Pattern.compile("[^a-z0-9]+");
 
     private final GroceryItemRepository groceryItemRepository;
     private final IngredientCatalogRepository ingredientCatalogRepository;
+    private final CatalogEnrichmentService catalogEnrichmentService;
     private final UserProfileRepository userProfileRepository;
     private final InventoryBatchRepository inventoryBatchRepository;
     private final AiProviderRouter aiProviderRouter;
@@ -63,6 +73,7 @@ public class GroceryService {
     public GroceryService(
             GroceryItemRepository groceryItemRepository,
             IngredientCatalogRepository ingredientCatalogRepository,
+            CatalogEnrichmentService catalogEnrichmentService,
             UserProfileRepository userProfileRepository,
             InventoryBatchRepository inventoryBatchRepository,
             AiProviderRouter aiProviderRouter,
@@ -71,6 +82,7 @@ public class GroceryService {
     ) {
         this.groceryItemRepository = groceryItemRepository;
         this.ingredientCatalogRepository = ingredientCatalogRepository;
+        this.catalogEnrichmentService = catalogEnrichmentService;
         this.userProfileRepository = userProfileRepository;
         this.inventoryBatchRepository = inventoryBatchRepository;
         this.aiProviderRouter = aiProviderRouter;
@@ -353,7 +365,7 @@ public class GroceryService {
 
         List<IngredientCatalog> allowedCatalog = ingredientCatalogRepository.findAll().stream()
                 .filter(c -> allowedTags.contains(c.getDietaryTag()))
-                .toList();
+                .collect(Collectors.toCollection(ArrayList::new));
 
         List<AddGroceryItemsRequest.GroceryItemInput> inputs = request.resolveItems();
         List<GroceryItem> orderedResults = new ArrayList<>(inputs.size());
@@ -407,6 +419,12 @@ public class GroceryService {
                 orderedResults.add(created);
             } else {
                 IngredientCatalog matchedCatalog = resolveCatalogMatch(trimmedName, allowedCatalog);
+                if (matchedCatalog == null) {
+                    matchedCatalog = tryEnrichCatalogMatch(trimmedName, allowedTags);
+                    if (matchedCatalog != null) {
+                        allowedCatalog.add(matchedCatalog);
+                    }
+                }
                 if (matchedCatalog != null) {
                     UUID matchedId = matchedCatalog.getId();
                     itemDietary = matchedCatalog.getDietaryTag();
@@ -573,7 +591,26 @@ public class GroceryService {
         List<IngredientCatalog> candidates = ingredientCatalogRepository.findAll().stream()
                 .filter(c -> allowedTags == null || allowedTags.contains(c.getDietaryTag()))
                 .toList();
-        return resolveCatalogMatch(trimmedName, candidates);
+        IngredientCatalog matched = resolveCatalogMatch(trimmedName, candidates);
+        if (matched != null) {
+            return matched;
+        }
+        return tryEnrichCatalogMatch(trimmedName, allowedTags);
+    }
+
+    private IngredientCatalog tryEnrichCatalogMatch(String itemName, Set<DietaryPreference> allowedTags) {
+        if (!StringUtils.hasText(itemName) || UNTRACKED_KITCHEN_BASIC_KEYWORDS.matcher(itemName).find()) {
+            return null;
+        }
+        try {
+            IngredientCatalog enriched = catalogEnrichmentService.findOrEnrichByName(itemName);
+            if (enriched != null && (allowedTags == null || allowedTags.contains(enriched.getDietaryTag()))) {
+                return enriched;
+            }
+        } catch (RuntimeException ex) {
+            log.warn("On-demand catalog enrichment skipped for '{}': {}", itemName, ex.getMessage());
+        }
+        return null;
     }
 
     /**

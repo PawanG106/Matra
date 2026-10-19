@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Loader2, Search, Sparkles, X } from 'lucide-react';
 import {
   apiClient,
+  ApiError,
   type DietaryPreference,
   type IngredientCatalogItem,
   type StorageLocation,
@@ -50,6 +51,8 @@ export function IngredientAutocomplete({
   const inputId = id ?? `ingredient-autocomplete-${generatedId}`;
   const listboxId = `${inputId}-listbox`;
 
+  const queryClient = useQueryClient();
+
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
@@ -93,6 +96,7 @@ export function IngredientAutocomplete({
   }, []);
 
   const hasSearchQuery = debouncedQuery.length > 0;
+  const canEnrichQuery = debouncedQuery.length >= 2;
 
   const {
     data: results = [],
@@ -104,6 +108,14 @@ export function IngredientAutocomplete({
     queryFn: () => apiClient.ingredients.search(debouncedQuery, dietaryFilter),
     enabled: isOpen && hasSearchQuery && !disabled,
     staleTime: 60_000,
+  });
+
+  const enrichMutation = useMutation({
+    mutationFn: (name: string) => apiClient.ingredients.enrichWithAi(name),
+    onSuccess: async (createdItem) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.ingredients.all });
+      handleSelectItem(createdItem);
+    },
   });
 
   // Reset active highlight when result list changes
@@ -123,6 +135,7 @@ export function IngredientAutocomplete({
   }, [activeIndex]);
 
   function handleSelectItem(item: IngredientCatalogItem) {
+    enrichMutation.reset();
     setInputValue(item.canonicalName);
     setDebouncedQuery(item.canonicalName);
     setIsOpen(false);
@@ -131,11 +144,17 @@ export function IngredientAutocomplete({
   }
 
   function handleClear() {
+    enrichMutation.reset();
     setInputValue('');
     setDebouncedQuery('');
     setActiveIndex(-1);
     setIsOpen(true);
     inputRef.current?.focus();
+  }
+
+  function handleEnrichWithAi() {
+    if (!canEnrichQuery || enrichMutation.isPending || disabled) return;
+    enrichMutation.mutate(debouncedQuery);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -189,6 +208,50 @@ export function IngredientAutocomplete({
       ? `${inputId}-option-${results[activeIndex].id}`
       : undefined;
 
+  const enrichErrorMessage =
+    enrichMutation.error instanceof ApiError
+      ? enrichMutation.error.message
+      : enrichMutation.isError
+        ? 'Could not generate ingredient via AI. Please try again.'
+        : null;
+
+  function renderAiEnrichSection() {
+    return (
+      <div className="space-y-1.5">
+        <button
+          type="button"
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          onClick={handleEnrichWithAi}
+          disabled={enrichMutation.isPending}
+          className="flex w-full items-center gap-2 rounded-[var(--radius-md)] border border-[var(--brand-primary-border)] bg-[var(--brand-primary-tint)] px-3 py-2.5 text-left text-xs font-medium text-[var(--brand-primary)] transition-colors hover:bg-[var(--brand-primary-tint-hover)] disabled:cursor-not-allowed disabled:opacity-70"
+        >
+          {enrichMutation.isPending ? (
+            <>
+              <Loader2
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 animate-spin text-[var(--brand-primary)]"
+              />
+              <span>Estimating macros &amp; shelf life...</span>
+            </>
+          ) : (
+            <span>✨ Generate &ldquo;{debouncedQuery}&rdquo; nutrition &amp; storage via AI</span>
+          )}
+        </button>
+
+        {enrichErrorMessage ? (
+          <div
+            role="alert"
+            className="rounded-[var(--radius-md)] border border-[var(--status-urgent-border)] bg-[var(--status-urgent-bg)] px-3 py-2 text-xs text-[var(--status-urgent-text)]"
+          >
+            {enrichErrorMessage}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div ref={containerRef} className="relative w-full">
       {label ? (
@@ -222,6 +285,9 @@ export function IngredientAutocomplete({
             if (!disabled) setIsOpen(true);
           }}
           onChange={(event) => {
+            if (enrichMutation.isError) {
+              enrichMutation.reset();
+            }
             setInputValue(event.target.value);
             if (!isOpen) setIsOpen(true);
           }}
@@ -269,85 +335,95 @@ export function IngredientAutocomplete({
               Could not load ingredient matches. Please try again.
             </div>
           ) : results.length === 0 ? (
-            <div className="px-3 py-4 text-center text-xs text-[var(--text-secondary)]">
-              No ingredients found for &ldquo;{debouncedQuery}&rdquo;.
+            <div className="space-y-2 p-2">
+              <div className="px-2 py-2 text-center text-xs text-[var(--text-secondary)]">
+                No ingredients found for &ldquo;{debouncedQuery}&rdquo;.
+              </div>
+              {canEnrichQuery && !isFetching ? renderAiEnrichSection() : null}
             </div>
           ) : (
-            <ul className="space-y-1">
-              {results.map((item, index) => {
-                const optionId = `${inputId}-option-${item.id}`;
-                const isActive = index === activeIndex;
-                const isSelected = selectedIngredient?.id === item.id;
-                const proteinText = `${formatMacroValue(item.per100gMacros.proteinG)}g P`;
-                const caloriesText = `${Math.round(item.per100gMacros.calories)} kcal`;
+            <div>
+              <ul className="space-y-1">
+                {results.map((item, index) => {
+                  const optionId = `${inputId}-option-${item.id}`;
+                  const isActive = index === activeIndex;
+                  const isSelected = selectedIngredient?.id === item.id;
+                  const proteinText = `${formatMacroValue(item.per100gMacros.proteinG)}g P`;
+                  const caloriesText = `${Math.round(item.per100gMacros.calories)} kcal`;
 
-                return (
-                  <li
-                    key={item.id}
-                    ref={(el) => {
-                      optionRefs.current[index] = el;
-                    }}
-                    id={optionId}
-                    role="option"
-                    aria-selected={isSelected}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onMouseDown={(event) => {
-                      // Prevent input blur before selection completes
-                      event.preventDefault();
-                      handleSelectItem(item);
-                    }}
-                    className={`cursor-pointer rounded-[var(--radius-md)] px-3 py-2.5 transition-colors ${
-                      isActive
-                        ? 'bg-[var(--brand-primary-tint)]'
-                        : 'hover:bg-[var(--bg-surface-muted)]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-medium text-[var(--text-primary)]">
-                            {item.canonicalName}
-                          </span>
-                          {isSelected ? (
-                            <Check
-                              aria-hidden="true"
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--brand-primary)]"
-                            />
-                          ) : null}
-                        </div>
-
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <span className="tabular-nums inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--status-fresh-bg)] px-2 py-0.5 text-xs font-medium text-[var(--status-fresh-text)]">
-                            {proteinText} · {caloriesText} / 100g
-                          </span>
-
-                          <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--bg-chip-neutral)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
-                            {STORAGE_STATE_LABELS[item.storageState]}
-                          </span>
-
-                          <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs text-[var(--text-secondary)]">
-                            {STORAGE_LOCATION_LABELS[item.defaultStorageLocation]}
-                          </span>
-
-                          {item.isHighProteinPerishable ? (
-                            <span className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] bg-[var(--status-soon-bg)] px-2 py-0.5 text-xs font-medium text-[var(--status-soon-text)]">
-                              <Sparkles aria-hidden="true" className="h-3 w-3" />
-                              Perishable protein
+                  return (
+                    <li
+                      key={item.id}
+                      ref={(el) => {
+                        optionRefs.current[index] = el;
+                      }}
+                      id={optionId}
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onMouseDown={(event) => {
+                        // Prevent input blur before selection completes
+                        event.preventDefault();
+                        handleSelectItem(item);
+                      }}
+                      className={`cursor-pointer rounded-[var(--radius-md)] px-3 py-2.5 transition-colors ${
+                        isActive
+                          ? 'bg-[var(--brand-primary-tint)]'
+                          : 'hover:bg-[var(--bg-surface-muted)]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-medium text-[var(--text-primary)]">
+                              {item.canonicalName}
                             </span>
-                          ) : null}
+                            {isSelected ? (
+                              <Check
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--brand-primary)]"
+                              />
+                            ) : null}
+                          </div>
 
-                          {item.dryToCookedFactor > 1 ? (
-                            <span className="tabular-nums inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--brand-accent-tint)] px-2 py-0.5 text-xs font-medium text-[var(--brand-accent-text)]">
-                              Yield ×{formatMacroValue(item.dryToCookedFactor)}
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="tabular-nums inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--status-fresh-bg)] px-2 py-0.5 text-xs font-medium text-[var(--status-fresh-text)]">
+                              {proteinText} · {caloriesText} / 100g
                             </span>
-                          ) : null}
+
+                            <span className="inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--bg-chip-neutral)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
+                              {STORAGE_STATE_LABELS[item.storageState]}
+                            </span>
+
+                            <span className="inline-flex items-center rounded-[var(--radius-pill)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs text-[var(--text-secondary)]">
+                              {STORAGE_LOCATION_LABELS[item.defaultStorageLocation]}
+                            </span>
+
+                            {item.isHighProteinPerishable ? (
+                              <span className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] bg-[var(--status-soon-bg)] px-2 py-0.5 text-xs font-medium text-[var(--status-soon-text)]">
+                                <Sparkles aria-hidden="true" className="h-3 w-3" />
+                                Perishable protein
+                              </span>
+                            ) : null}
+
+                            {item.dryToCookedFactor > 1 ? (
+                              <span className="tabular-nums inline-flex items-center rounded-[var(--radius-pill)] bg-[var(--brand-accent-tint)] px-2 py-0.5 text-xs font-medium text-[var(--brand-accent-text)]">
+                                Yield ×{formatMacroValue(item.dryToCookedFactor)}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+              {canEnrichQuery && !isFetching ? (
+                <div className="mt-1.5 border-t border-[var(--border-subtle)] pt-1.5">
+                  {renderAiEnrichSection()}
+                </div>
+              ) : null}
+            </div>
           )}
         </div>
       ) : null}

@@ -468,6 +468,11 @@ export const apiClient = {
       return apiRequest<IngredientCatalogItem[]>(`/ingredients/search?${params.toString()}`);
     },
     getById: (id: string) => apiRequest<IngredientCatalogItem>(`/ingredients/${id}`),
+    enrichWithAi: (name: string) =>
+      apiRequest<IngredientCatalogItem>('/ingredients/ai-enrich', {
+        method: 'POST',
+        body: { name },
+      }),
   },
   inventory: {
     getAll: () => apiRequest<InventoryResponse>('/inventory'),
