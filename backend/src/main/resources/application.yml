@@ -73,3 +73,10 @@ matra:
 
   ratelimit:
     enabled: ${MATRA_RATELIMIT_ENABLED:false}
+
+ai:
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${AI_GEMINI_MODEL:gemini-2.5-flash}
+    base-url: ${AI_GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+    timeout-ms: ${AI_GEMINI_TIMEOUT_MS:3000}

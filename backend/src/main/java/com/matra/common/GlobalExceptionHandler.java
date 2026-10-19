@@ -4,6 +4,7 @@ import com.matra.ai.AiProviderException;
 import com.matra.auth.EmailAlreadyExistsException;
 import com.matra.auth.InvalidCredentialsException;
 import com.matra.catalog.IngredientNotFoundException;
+import com.matra.catalog.InvalidCatalogItemException;
 import com.matra.grocery.DietaryPreferenceViolationException;
 import com.matra.grocery.GroceryAccessDeniedException;
 import com.matra.grocery.GroceryItemNotFoundException;
@@ -61,6 +62,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IngredientNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleIngredientNotFound(IngredientNotFoundException ex) {
         return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidCatalogItemException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidCatalogItem(InvalidCatalogItemException ex) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     @ExceptionHandler(InventoryBatchNotFoundException.class)
