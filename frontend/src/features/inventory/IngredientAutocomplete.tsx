@@ -95,8 +95,12 @@ export function IngredientAutocomplete({
     return () => document.removeEventListener('mousedown', handleOutsideMouseDown);
   }, []);
 
-  const hasSearchQuery = debouncedQuery.length > 0;
-  const canEnrichQuery = debouncedQuery.length >= 2;
+  const trimmedQuery = debouncedQuery.trim();
+  const hasSearchQuery = trimmedQuery.length > 0;
+  const canEnrichQuery = trimmedQuery.length >= 2;
+  const isSelectedMatchingQuery =
+    selectedIngredient != null &&
+    selectedIngredient.canonicalName.trim().toLowerCase() === trimmedQuery.toLowerCase();
 
   const {
     data: results = [],
@@ -104,8 +108,8 @@ export function IngredientAutocomplete({
     isFetching,
     isError,
   } = useQuery({
-    queryKey: queryKeys.ingredients.search(debouncedQuery, dietaryFilter),
-    queryFn: () => apiClient.ingredients.search(debouncedQuery, dietaryFilter),
+    queryKey: queryKeys.ingredients.search(trimmedQuery, dietaryFilter),
+    queryFn: () => apiClient.ingredients.search(trimmedQuery, dietaryFilter),
     enabled: isOpen && hasSearchQuery && !disabled,
     staleTime: 60_000,
   });
@@ -113,8 +117,8 @@ export function IngredientAutocomplete({
   const enrichMutation = useMutation({
     mutationFn: (name: string) => apiClient.ingredients.enrichWithAi(name),
     onSuccess: async (createdItem) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.ingredients.all });
       handleSelectItem(createdItem);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.ingredients.all });
     },
   });
 
@@ -154,7 +158,7 @@ export function IngredientAutocomplete({
 
   function handleEnrichWithAi() {
     if (!canEnrichQuery || enrichMutation.isPending || disabled) return;
-    enrichMutation.mutate(debouncedQuery);
+    enrichMutation.mutate(trimmedQuery);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -215,6 +219,14 @@ export function IngredientAutocomplete({
         ? 'Could not generate ingredient via AI. Please try again.'
         : null;
 
+  const shouldShowAiEnrich =
+    canEnrichQuery &&
+    !isLoading &&
+    !isFetching &&
+    !isError &&
+    results.length === 0 &&
+    !isSelectedMatchingQuery;
+
   function renderAiEnrichSection() {
     return (
       <div className="space-y-1.5">
@@ -236,7 +248,7 @@ export function IngredientAutocomplete({
               <span>Estimating macros &amp; shelf life...</span>
             </>
           ) : (
-            <span>✨ Generate &ldquo;{debouncedQuery}&rdquo; nutrition &amp; storage via AI</span>
+            <span>✨ Generate &ldquo;{trimmedQuery}&rdquo; nutrition &amp; storage via AI</span>
           )}
         </button>
 
@@ -337,9 +349,9 @@ export function IngredientAutocomplete({
           ) : results.length === 0 ? (
             <div className="space-y-2 p-2">
               <div className="px-2 py-2 text-center text-xs text-[var(--text-secondary)]">
-                No ingredients found for &ldquo;{debouncedQuery}&rdquo;.
+                No ingredients found for &ldquo;{trimmedQuery}&rdquo;.
               </div>
-              {canEnrichQuery && !isFetching ? renderAiEnrichSection() : null}
+              {shouldShowAiEnrich ? renderAiEnrichSection() : null}
             </div>
           ) : (
             <div>
@@ -418,11 +430,6 @@ export function IngredientAutocomplete({
                   );
                 })}
               </ul>
-              {canEnrichQuery && !isFetching ? (
-                <div className="mt-1.5 border-t border-[var(--border-subtle)] pt-1.5">
-                  {renderAiEnrichSection()}
-                </div>
-              ) : null}
             </div>
           )}
         </div>

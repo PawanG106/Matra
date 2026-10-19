@@ -23,6 +23,12 @@ const STORAGE_ZONES: { value: StorageLocation; label: string }[] = [
   { value: 'PANTRY', label: 'Pantry' },
 ];
 
+const STORAGE_ZONE_LABELS: Record<StorageLocation, string> = {
+  FRIDGE: 'Fridge',
+  FREEZER: 'Freezer',
+  PANTRY: 'Pantry',
+};
+
 function formatLocalDate(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -63,8 +69,13 @@ export function AddInventoryBatchModal({
   const [storageLocation, setStorageLocation] = useState<StorageLocation>(defaultZone);
   const [purchaseDate, setPurchaseDate] = useState<string>(getTodayDateString);
   const [expectedExpiryDate, setExpectedExpiryDate] = useState<string>(getTodayDateString);
-  const [hasManualExpiryEdit, setHasManualExpiryEdit] = useState<boolean>(false);
+  const [userEditedExpiry, setUserEditedExpiry] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const estimatedShelfLifeDays = selectedIngredient
+    ? (selectedIngredient.shelfLifeDaysByLocation?.[storageLocation] ??
+        selectedIngredient.defaultShelfLifeDays)
+    : null;
 
   // Reset form state whenever the modal opens
   useEffect(() => {
@@ -75,9 +86,17 @@ export function AddInventoryBatchModal({
     setStorageLocation(defaultZone);
     setPurchaseDate(today);
     setExpectedExpiryDate(today);
-    setHasManualExpiryEdit(false);
+    setUserEditedExpiry(false);
     setValidationError(null);
   }, [isOpen, defaultZone]);
+
+  // Auto-compute expected expiry whenever ingredient, zone, or purchase date changes
+  useEffect(() => {
+    if (!selectedIngredient || userEditedExpiry || !purchaseDate || estimatedShelfLifeDays === null) {
+      return;
+    }
+    setExpectedExpiryDate(addDaysToDateString(purchaseDate, estimatedShelfLifeDays));
+  }, [selectedIngredient, storageLocation, purchaseDate, userEditedExpiry, estimatedShelfLifeDays]);
 
   // Close on Escape (unless an inner control like autocomplete handled it)
   useEffect(() => {
@@ -107,27 +126,24 @@ export function AddInventoryBatchModal({
   }
 
   function handleSelectIngredient(item: IngredientCatalogItem) {
-    const today = getTodayDateString();
     setSelectedIngredient(item);
     setStorageLocation(item.defaultStorageLocation);
-    setPurchaseDate(today);
-    setExpectedExpiryDate(addDaysToDateString(today, item.defaultShelfLifeDays));
-    setHasManualExpiryEdit(false);
+    setUserEditedExpiry(false);
     setValidationError(null);
+  }
+
+  function handleStorageLocationChange(nextLocation: StorageLocation) {
+    setStorageLocation(nextLocation);
+    setUserEditedExpiry(false);
   }
 
   function handlePurchaseDateChange(nextPurchaseDate: string) {
     setPurchaseDate(nextPurchaseDate);
-    if (selectedIngredient && !hasManualExpiryEdit && nextPurchaseDate) {
-      setExpectedExpiryDate(
-        addDaysToDateString(nextPurchaseDate, selectedIngredient.defaultShelfLifeDays),
-      );
-    }
   }
 
   function handleExpiryDateChange(nextExpiryDate: string) {
     setExpectedExpiryDate(nextExpiryDate);
-    setHasManualExpiryEdit(true);
+    setUserEditedExpiry(true);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -262,7 +278,7 @@ export function AddInventoryBatchModal({
                       role="radio"
                       aria-checked={active}
                       disabled={addBatchMutation.isPending}
-                      onClick={() => setStorageLocation(zone.value)}
+                      onClick={() => handleStorageLocationChange(zone.value)}
                       className={`rounded-sm px-2 py-1.5 text-xs font-medium transition-colors ${
                         active
                           ? 'bg-surface text-brand-primary shadow-card'
@@ -299,17 +315,10 @@ export function AddInventoryBatchModal({
             <div>
               <label
                 htmlFor={expiryDateId}
-                className="mb-1.5 flex items-center justify-between gap-1.5 text-sm font-medium text-ink-primary"
+                className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink-primary"
               >
-                <span className="flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-ink-muted" />
-                  <span>Expected Expiry</span>
-                </span>
-                {selectedIngredient && !hasManualExpiryEdit && (
-                  <span className="tabular-nums text-[11px] font-normal text-ink-muted">
-                    +{selectedIngredient.defaultShelfLifeDays}d default
-                  </span>
-                )}
+                <Calendar className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Expected Expiry</span>
               </label>
               <input
                 id={expiryDateId}
@@ -319,6 +328,15 @@ export function AddInventoryBatchModal({
                 disabled={addBatchMutation.isPending}
                 className="tabular-nums w-full rounded-md border border-border-subtle bg-surface px-3 py-2 text-sm text-ink-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-brand-primary/15 disabled:bg-surface-muted"
               />
+              {selectedIngredient && !userEditedExpiry && estimatedShelfLifeDays !== null && (
+                <p className="mt-1.5 text-xs text-[var(--text-muted)]">
+                  Auto-estimated:{' '}
+                  <span className="tabular-nums font-medium text-[var(--text-secondary)]">
+                    {estimatedShelfLifeDays} {estimatedShelfLifeDays === 1 ? 'day' : 'days'}
+                  </span>{' '}
+                  in {STORAGE_ZONE_LABELS[storageLocation]}
+                </p>
+              )}
             </div>
           </div>
 

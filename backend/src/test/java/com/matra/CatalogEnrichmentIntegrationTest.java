@@ -191,6 +191,9 @@ class CatalogEnrichmentIntegrationTest {
                 .andExpect(jsonPath("$.defaultStorageLocation").value("FRIDGE"))
                 .andExpect(jsonPath("$.storageState").value("RAW"))
                 .andExpect(jsonPath("$.defaultShelfLifeDays").value(5))
+                .andExpect(jsonPath("$.shelfLifeDaysByLocation.FRIDGE").value(5))
+                .andExpect(jsonPath("$.shelfLifeDaysByLocation.FREEZER").value(90))
+                .andExpect(jsonPath("$.shelfLifeDaysByLocation.PANTRY").value(1))
                 .andExpect(jsonPath("$.dietaryTag").value("VEGAN"))
                 .andExpect(jsonPath("$.per100gMacros.calories").value(15));
 
@@ -204,7 +207,10 @@ class CatalogEnrichmentIntegrationTest {
                         .header("Authorization", "Bearer " + session.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].canonicalName").value("Lettuce (Iceberg/Romaine)"))
-                .andExpect(jsonPath("$[0].defaultStorageLocation").value("FRIDGE"));
+                .andExpect(jsonPath("$[0].defaultStorageLocation").value("FRIDGE"))
+                .andExpect(jsonPath("$[0].shelfLifeDaysByLocation.FRIDGE").value(5))
+                .andExpect(jsonPath("$[0].shelfLifeDaysByLocation.FREEZER").value(90))
+                .andExpect(jsonPath("$[0].shelfLifeDaysByLocation.PANTRY").value(1));
 
         verify(aiProviderRouter, times(1)).callStructured(anyString(), anyString(), eq(AiEnrichedIngredientDto.class));
     }
@@ -219,7 +225,11 @@ class CatalogEnrichmentIntegrationTest {
                         .content(objectMapper.writeValueAsString(new AiEnrichIngredientRequest("  paneer  "))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.canonicalName").value("Paneer"))
-                .andExpect(jsonPath("$.defaultStorageLocation").value("FRIDGE"));
+                .andExpect(jsonPath("$.defaultStorageLocation").value("FRIDGE"))
+                .andExpect(jsonPath("$.defaultShelfLifeDays").value(5))
+                .andExpect(jsonPath("$.shelfLifeDaysByLocation.FRIDGE").value(5))
+                .andExpect(jsonPath("$.shelfLifeDaysByLocation.FREEZER").value(90))
+                .andExpect(jsonPath("$.shelfLifeDaysByLocation.PANTRY").value(1));
 
         verifyNoInteractions(aiProviderRouter);
     }

@@ -241,6 +241,7 @@ export interface IngredientCatalogItem {
   storageState: StorageState;
   defaultStorageLocation: StorageLocation;
   defaultShelfLifeDays: number;
+  shelfLifeDaysByLocation?: Record<StorageLocation, number>;
   dryToCookedFactor: number;
   isHighProteinPerishable: boolean;
   dietaryTag: DietaryPreference;
