@@ -38,6 +38,26 @@ function formatMacroValue(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+function normalizeBaseName(name: string): string {
+  return name
+    .replace(/\s*\([^)]*\)/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function hasExactOrBaseMatch(results: IngredientCatalogItem[], query: string): boolean {
+  const normalizedQuery = query.trim().replace(/\s+/g, ' ').toLowerCase();
+  const normalizedBaseQuery = normalizeBaseName(query);
+  if (!normalizedQuery) return false;
+
+  return results.some((item) => {
+    const canonical = item.canonicalName.trim().replace(/\s+/g, ' ').toLowerCase();
+    const base = normalizeBaseName(item.canonicalName);
+    return canonical === normalizedQuery || base === normalizedQuery || base === normalizedBaseQuery;
+  });
+}
+
 export function IngredientAutocomplete({
   onSelect,
   selectedIngredient = null,
@@ -224,8 +244,8 @@ export function IngredientAutocomplete({
     !isLoading &&
     !isFetching &&
     !isError &&
-    results.length === 0 &&
-    !isSelectedMatchingQuery;
+    !isSelectedMatchingQuery &&
+    !hasExactOrBaseMatch(results, trimmedQuery);
 
   function renderAiEnrichSection() {
     return (
@@ -430,6 +450,11 @@ export function IngredientAutocomplete({
                   );
                 })}
               </ul>
+              {shouldShowAiEnrich ? (
+                <div className="mt-1.5 border-t border-[var(--border-subtle)] pt-1.5">
+                  {renderAiEnrichSection()}
+                </div>
+              ) : null}
             </div>
           )}
         </div>

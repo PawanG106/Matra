@@ -95,7 +95,7 @@ class CatalogEnrichmentIntegrationTest {
     }
 
     private void cleanupTestIngredients() {
-        for (String name : List.of("Lettuce", "Lettuce (Iceberg/Romaine)", "Test Macro Clamp")) {
+        for (String name : List.of("Lettuce", "Lettuce (Iceberg/Romaine)", "Test Macro Clamp", "Chocolate Peanut Butter")) {
             ingredientCatalogRepository.findFirstByCanonicalNameIgnoreCase(name).ifPresent(cat -> {
                 List<InventoryBatch> batches = inventoryBatchRepository.findAll().stream()
                         .filter(b -> b.getIngredient().getId().equals(cat.getId()))
@@ -333,5 +333,43 @@ class CatalogEnrichmentIntegrationTest {
         assertThat(batches.get(0).getStorageLocation()).isEqualTo(StorageLocation.FRIDGE);
         assertThat(batches.get(0).getStatus()).isEqualTo(BatchStatus.ACTIVE);
         assertThat(batches.get(0).getIngredient().getCanonicalName()).isEqualTo("Lettuce");
+    }
+
+    @Test
+    void enrichingVariantCreatesDistinctCatalogEntryWhenPartialBaseMatchExists() throws Exception {
+        AuthSession session = registerUserWithProfile("enrich-variant-" + UUID.randomUUID() + "@matra.app", DietaryPreference.VEGAN);
+
+        // Verify "Peanut Butter (Unsweetened)" exists in seeded catalog
+        assertThat(ingredientCatalogRepository.findFirstByCanonicalNameIgnoreCase("Peanut Butter (Unsweetened)"))
+                .isPresent();
+
+        AiEnrichedIngredientDto chocolatePbDto = new AiEnrichedIngredientDto(
+                "Chocolate Peanut Butter",
+                DietaryPreference.VEGAN,
+                StorageLocation.PANTRY,
+                StorageState.RAW,
+                180,
+                false,
+                new BigDecimal("1.00"),
+                new BigDecimal("590.00"),
+                new BigDecimal("20.00"),
+                new BigDecimal("32.00"),
+                new BigDecimal("42.00")
+        );
+        when(aiProviderRouter.callStructured(anyString(), anyString(), eq(AiEnrichedIngredientDto.class)))
+                .thenReturn(chocolatePbDto);
+
+        mockMvc.perform(post("/api/v1/ingredients/ai-enrich")
+                        .header("Authorization", "Bearer " + session.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AiEnrichIngredientRequest("Chocolate Peanut Butter"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.canonicalName").value("Chocolate Peanut Butter"))
+                .andExpect(jsonPath("$.defaultStorageLocation").value("PANTRY"))
+                .andExpect(jsonPath("$.defaultShelfLifeDays").value(180));
+
+        verify(aiProviderRouter, times(1)).callStructured(anyString(), anyString(), eq(AiEnrichedIngredientDto.class));
+        assertThat(ingredientCatalogRepository.findFirstByCanonicalNameIgnoreCase("Chocolate Peanut Butter"))
+                .isPresent();
     }
 }

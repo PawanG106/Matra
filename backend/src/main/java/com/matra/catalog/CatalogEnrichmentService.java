@@ -92,8 +92,8 @@ public class CatalogEnrichmentService {
 
         String normalizedInput = normalizeName(rawName);
 
-        // 1. Deduplication First: check existing catalog before calling AI
-        Optional<IngredientCatalog> existing = ingredientCatalogRepository.findFirstByCanonicalNameIgnoreCase(normalizedInput);
+        // 1. Deduplication First: check exact or normalized base-name equality before calling AI
+        Optional<IngredientCatalog> existing = findExactOrBaseMatch(normalizedInput);
         if (existing.isPresent()) {
             return new EntityLookupResult(existing.get(), false);
         }
@@ -204,8 +204,25 @@ public class CatalogEnrichmentService {
         return Math.max(0.0, value.doubleValue());
     }
 
+    private Optional<IngredientCatalog> findExactOrBaseMatch(String normalizedInput) {
+        Optional<IngredientCatalog> exact = ingredientCatalogRepository.findFirstByCanonicalNameIgnoreCase(normalizedInput);
+        if (exact.isPresent()) {
+            return exact;
+        }
+        String targetBase = normalizeBaseName(normalizedInput);
+        return ingredientCatalogRepository.findAll().stream()
+                .filter(item -> normalizeName(item.getCanonicalName()).equalsIgnoreCase(normalizedInput)
+                        || normalizeBaseName(item.getCanonicalName()).equals(targetBase))
+                .findFirst();
+    }
+
     static String normalizeName(String rawName) {
         return rawName.trim().replaceAll("\\s+", " ");
+    }
+
+    static String normalizeBaseName(String rawName) {
+        return normalizeName(rawName.replaceAll("\\s*\\([^)]*\\)", ""))
+                .toLowerCase(Locale.ROOT);
     }
 
     private static String sanitizeCanonicalName(String aiCanonicalName, String fallbackNormalizedInput) {
