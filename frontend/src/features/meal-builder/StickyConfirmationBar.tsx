@@ -1,4 +1,4 @@
-import { AlertCircle, ChefHat, Flame, Loader2, Sparkles } from 'lucide-react';
+import { AlertCircle, Flame, Loader2, Sparkles, UtensilsCrossed } from 'lucide-react';
 import type { MealOptionDto, RescueSideDishDto } from '../../lib/api-client';
 import { combineMacros, formatMacroValue } from './meal-formatters';
 
@@ -102,7 +102,7 @@ export function StickyConfirmationBar({
               </>
             ) : (
               <>
-                <ChefHat className="h-4 w-4" />
+                <UtensilsCrossed className="h-4 w-4" />
                 <span>Confirm &amp; Cook</span>
               </>
             )}

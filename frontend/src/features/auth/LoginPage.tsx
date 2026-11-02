@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, LifeBuoy, Package, Scale, ShoppingBag } from 'lucide-react';
 import loginFoodBg from '../../assets/login-food-bg.jpg';
-import matraLockup from '../../assets/matra-lockup.svg';
+import { MatraLockup, MatraMark } from '../../components/MatraLogo';
 import { useToast } from '../../components/ToastContext';
 import { ApiError } from '../../lib/api-client';
 import { useAuth } from './AuthContext';
@@ -140,12 +140,12 @@ export function LoginPage() {
 
         <div className="relative z-10 flex w-full flex-col justify-between p-10 xl:p-14">
           {/* Top-Left Brand Lockup */}
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-primary p-1.5 shadow-sm">
-              <img src={matraLockup} alt="Matra" className="h-full w-full object-contain" />
-            </div>
-            <span className="text-xl font-semibold tracking-tight text-ink-onBrand">Matra</span>
-          </div>
+          <MatraLockup
+            theme="dark"
+            markVariant="white"
+            markClassName="h-9 w-9 shrink-0"
+            className="gap-3"
+          />
 
           {/* Center-Bottom Editorial Headline & Feature List */}
           <div className="my-auto max-w-lg py-10">
@@ -191,9 +191,7 @@ export function LoginPage() {
         <div className="w-full max-w-[440px] rounded-2xl border border-border-subtle bg-surface p-8 shadow-sm">
           {/* Card Header */}
           <div className="mb-6 flex flex-col items-start gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-brand-primary p-2 shadow-sm">
-              <img src={matraLockup} alt="Matra" className="h-full w-full object-contain" />
-            </div>
+            <MatraMark variant="tile" className="h-11 w-11 shadow-sm" />
             <div>
               <h2 className="text-2xl font-semibold tracking-tight text-ink-primary">
                 Sign in to Matra

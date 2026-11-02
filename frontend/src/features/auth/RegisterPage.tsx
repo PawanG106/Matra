@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChefHat } from 'lucide-react';
+import { MatraMark } from '../../components/MatraLogo';
 import { ApiError } from '../../lib/api-client';
 import { useAuth } from './AuthContext';
 
@@ -54,9 +54,7 @@ export function RegisterPage() {
     <div className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10">
       <div className="w-full max-w-md rounded-xl border border-border-subtle bg-surface p-card shadow-card">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-brand-primary text-ink-onBrand">
-            <ChefHat className="h-5 w-5" />
-          </div>
+          <MatraMark variant="tile" className="h-10 w-10 shrink-0 shadow-sm" />
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
               Create your Matra account

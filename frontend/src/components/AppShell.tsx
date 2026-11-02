@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ChefHat,
   History,
   LayoutDashboard,
   LogOut,
@@ -12,6 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { MatraLockup, MatraMark } from './MatraLogo';
 import { useAuth } from '../features/auth/AuthContext';
 import { OnboardingModal } from '../features/profile/OnboardingModal';
 import { apiClient, type DietaryPreference } from '../lib/api-client';
@@ -84,15 +84,7 @@ export function AppShell({ dietaryPreference, children }: AppShellProps) {
     <div className="flex h-full flex-col justify-between border-r border-border-subtle bg-surface p-4">
       <div>
         <div className="flex items-center justify-between px-2 pb-6 pt-1">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-brand-primary text-ink-onBrand">
-              <ChefHat className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-lg font-semibold tracking-tight text-ink-primary">Matra</div>
-              <div className="text-xs text-ink-muted">Fridge-to-Macros</div>
-            </div>
-          </div>
+          <MatraLockup theme="light" subtitle="Fridge-to-Macros" markVariant="tile" />
           <button
             type="button"
             className="rounded-md p-1.5 text-ink-secondary hover:bg-surface-muted lg:hidden"
@@ -187,7 +179,10 @@ export function AppShell({ dietaryPreference, children }: AppShellProps) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-base font-semibold text-ink-primary">Matra</span>
+          <div className="flex items-center gap-2">
+            <MatraMark variant="basil" className="h-6 w-6" />
+            <span className="text-base font-semibold tracking-tight text-ink-primary">Matra</span>
+          </div>
           <DietaryBadge preference={resolvedDietaryPreference} compact />
         </header>
 

@@ -1,4 +1,4 @@
-import { ChefHat } from 'lucide-react';
+import { MatraMark } from '../../components/MatraLogo';
 import { BiometricsForm } from './BiometricsForm';
 
 export function OnboardingModal() {
@@ -11,9 +11,7 @@ export function OnboardingModal() {
     >
       <div className="my-auto w-full max-w-2xl rounded-xl border border-border-subtle bg-surface p-card shadow-drawer">
         <div className="flex items-start gap-3 border-b border-border-subtle pb-4">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-brand-primary text-ink-onBrand">
-            <ChefHat className="h-5 w-5" />
-          </div>
+          <MatraMark variant="tile" className="h-10 w-10 shrink-0 shadow-sm" />
           <div>
             <h2
               id="onboarding-modal-title"

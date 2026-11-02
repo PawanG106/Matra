@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ChefHat, Clock, Loader2, Sparkles } from 'lucide-react';
+import { AlertCircle, Clock, Loader2, Sparkles, UtensilsCrossed } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../components/ToastContext';
 import {
@@ -139,7 +139,7 @@ export function MealGeneratorHeroCard({
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <ChefHat className="h-4 w-4 text-brand-accent" />
+              <UtensilsCrossed className="h-4 w-4 text-brand-accent" />
               <h2 className="text-base font-semibold text-ink-primary">Meal Generator</h2>
             </div>
             <p className="mt-1 text-sm text-ink-secondary">
