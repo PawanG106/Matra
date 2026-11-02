@@ -7,12 +7,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 
 export interface ToastMessage {
   id: string;
   title: string;
   description?: string;
+  variant?: 'success' | 'error';
 }
 
 interface ToastContextValue {
@@ -65,33 +66,48 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         aria-atomic="true"
         className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0"
       >
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            role="status"
-            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-status-freshBorder bg-surface p-3.5 shadow-drawer"
-          >
-            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-status-freshBg text-status-freshText">
-              <CheckCircle2 className="h-4 w-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-ink-primary">{toast.title}</div>
-              {toast.description && (
-                <div className="tabular-nums mt-0.5 text-xs text-ink-secondary">
-                  {toast.description}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => dismissToast(toast.id)}
-              aria-label="Dismiss notification"
-              className="rounded-md p-1 text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink-primary"
+        {toasts.map((toast) => {
+          const isError = toast.variant === 'error';
+          return (
+            <div
+              key={toast.id}
+              role={isError ? 'alert' : 'status'}
+              className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-surface p-3.5 shadow-drawer ${
+                isError ? 'border-status-urgentBorder' : 'border-status-freshBorder'
+              }`}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ))}
+              <div
+                className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                  isError
+                    ? 'bg-status-urgentBg text-status-urgentText'
+                    : 'bg-status-freshBg text-status-freshText'
+                }`}
+              >
+                {isError ? (
+                  <AlertCircle className="h-4 w-4" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-ink-primary">{toast.title}</div>
+                {toast.description && (
+                  <div className="tabular-nums mt-0.5 text-xs text-ink-secondary">
+                    {toast.description}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissToast(toast.id)}
+                aria-label="Dismiss notification"
+                className="rounded-md p-1 text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink-primary"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </ToastContext.Provider>
   );

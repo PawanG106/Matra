@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" fill="none" aria-hidden="true">
+  <path
+    d="M6 12C6 8.68629 8.68629 6 12 6H108C111.314 6 114 8.68629 114 12C114 39.2 97.4 61.5 74.5 68.2V73C74.5 76.3137 71.8137 79 68.5 79H51.5C48.1863 79 45.5 76.3137 45.5 73V68.2C22.6 61.5 6 39.2 6 12Z"
+    fill="#FFFFFF"
+  />
+  <rect x="16" y="6" width="4" height="17" rx="2" fill="#1B5E3A" />
+  <rect x="24" y="6" width="3.5" height="11" rx="1.75" fill="#1B5E3A" />
+  <rect x="31.5" y="6" width="3.5" height="11" rx="1.75" fill="#1B5E3A" />
+  <rect x="39" y="6" width="4" height="17" rx="2" fill="#1B5E3A" />
+  <rect x="47" y="6" width="3.5" height="11" rx="1.75" fill="#1B5E3A" />
+  <rect x="54.5" y="6" width="3.5" height="11" rx="1.75" fill="#1B5E3A" />
+  <rect x="62" y="6" width="4" height="17" rx="2" fill="#1B5E3A" />
+  <rect x="70" y="6" width="3.5" height="11" rx="1.75" fill="#1B5E3A" />
+  <rect x="77.5" y="6" width="3.5" height="11" rx="1.75" fill="#1B5E3A" />
+  <rect x="85" y="1" width="4.5" height="23" rx="2.25" fill="#D96B27" />
+  <rect x="93.5" y="6" width="3.5" height="11" rx="1.75" fill="#1B5E3A" />
+  <rect x="101" y="6" width="4" height="17" rx="2" fill="#1B5E3A" />
+</svg>
